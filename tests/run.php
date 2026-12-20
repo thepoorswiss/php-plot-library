@@ -87,6 +87,13 @@ $s = NiceScale::compute(0, 0, 5);
 check('nice all zero', $s->max > 0);
 $s = NiceScale::compute(0, 100, 5, false, true);
 check('fixed max kept', $s->max == 100);
+$s = NiceScale::compute(50, 150, 6, true);
+check('fixed min kept', $s->min == 50 && $s->max >= 150);
+check('fixed min is labeled', $s->ticks[0] == 50.0);
+$s = NiceScale::compute(93, 150, 6, true);
+check('odd fixed min keeps round ticks', $s->min == 93 && $s->ticks[0] == 100.0);
+$s = NiceScale::compute(-40, 26.6, 6, true);
+check('negative fixed min is labeled', $s->min == -40 && $s->ticks[0] == -40.0 && in_array(0.0, $s->ticks, true));
 
 // ---- Validation
 throws('legend/series mismatch', fn () => chart(['legends' => ['A']]));
@@ -100,9 +107,16 @@ throws('bad color', fn () => new LineChartOptions(colors: ['red']));
 throws('bad size', fn () => new LineChartOptions(width: 10));
 throws('bad id', fn () => new LineChartOptions(id: '1"><script>'));
 throws('yMin >= yMax', fn () => new LineChartOptions(yMin: 5, yMax: 5));
+throws('yMin infinite', fn () => new LineChartOptions(yMin: INF));
+throws('yMax NaN', fn () => new LineChartOptions(yMax: NAN));
 throws('NaN', fn () => chart(['series' => [[1, NAN, 3], [1, 2, 3]]]));
 
 // ---- Rendering
+$svg = chart(['options' => new LineChartOptions(yMin: 50)])->render();
+check('yMin overrides beginAtZero', parses($svg) && str_contains($svg, '>50<') && !str_contains($svg, '>0<'));
+$svg = chart(['options' => new LineChartOptions(yMin: 200)])->render();
+check('yMin above all values', parses($svg) && str_contains($svg, '>200<'));
+
 $svg = chart()->render();
 check('valid xml', parses($svg));
 check('has 2 lines', substr_count($svg, 'class="s0" d="M') === 1 && substr_count($svg, 'class="s1" d="M') === 1);
@@ -151,6 +165,17 @@ check('non interactive has no hover', !str_contains($svg, 'class="hover"'));
 
 $svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark)])->render();
 check('dark surface', str_contains($svg, 'fill="#191919"'));
+
+// Title colors.
+$svg = chart()->render();
+check('default title color', substr_count($svg, 'class="tt"') === 3 && substr_count($svg, 'fill="#115583"') === 3);
+$svg = chart(['options' => new LineChartOptions(titleColor: '#ff0000')])->render();
+check('custom title color', substr_count($svg, 'fill="#ff0000"') === 3 && !str_contains($svg, '#115583'));
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark, darkTitleColor: '#abcdef')])->render();
+check('dark title color', substr_count($svg, 'fill="#abcdef"') === 3);
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Auto)])->render();
+check('auto title color switches', str_contains($svg, '.tt{fill:#7cb8e4}'));
+throws('bad title color', fn () => new LineChartOptions(titleColor: 'blue'));
 
 // Many points: labels are thinned, no dots on every point.
 $n = 200;

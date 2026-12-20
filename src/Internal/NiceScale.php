@@ -43,6 +43,9 @@ final readonly class NiceScale
 
         $range = self::niceNumber($dataMax - $dataMin, false);
         $step = self::niceNumber($range / ($targetTicks - 1), true);
+        if ($fixedMin && !$fixedMax) {
+            $step = self::stepThrough($dataMin, $dataMax, $step, $targetTicks);
+        }
 
         $min = $fixedMin ? $dataMin : floor($dataMin / $step + 1e-9) * $step;
         $max = $fixedMax ? $dataMax : ceil($dataMax / $step - 1e-9) * $step;
@@ -59,6 +62,37 @@ final readonly class NiceScale
         }
 
         return new self($min, $max, $step, $ticks, $decimals);
+    }
+
+    /**
+     * With a forced minimum, prefer a round step that the minimum is a multiple of,
+     * so the bottom of the axis gets a label. Falls back to $step when none fits.
+     */
+    private static function stepThrough(float $min, float $max, float $step, int $targetTicks): float
+    {
+        $best = null;
+        $bestScore = INF;
+        $exponent = floor(log10($step));
+        foreach ([$exponent - 1, $exponent, $exponent + 1] as $e) {
+            foreach ([1, 2, 2.5, 5] as $f) {
+                $candidate = $f * 10 ** $e;
+                $ratio = $min / $candidate;
+                if (abs($ratio - round($ratio)) > 1e-9 * max(1.0, abs($ratio))) {
+                    continue;
+                }
+                $ticks = ceil(($max - $min) / $candidate - 1e-9) + 1;
+                if ($ticks < 3 || $ticks > max($targetTicks + 2, 4)) {
+                    continue;
+                }
+                $score = abs($ticks - $targetTicks) + ($f === 2.5 ? 0.5 : 0);
+                if ($score < $bestScore) {
+                    $best = $candidate;
+                    $bestScore = $score;
+                }
+            }
+        }
+
+        return $best ?? $step;
     }
 
     private static function niceNumber(float $x, bool $round): float

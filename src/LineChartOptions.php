@@ -22,7 +22,7 @@ final readonly class LineChartOptions
      * @param NumberFormat|null $numberFormat How values are written (decimals, separators, CHF prefix, % suffix...).
      * @param (\Closure(float): string)|null $formatter Full control over value text. Overrides $numberFormat everywhere.
      * @param bool $beginAtZero Start the Y axis at 0 when all values are positive (and end at 0 when all are negative).
-     * @param float|null $yMin Force the bottom of the Y axis.
+     * @param float|null $yMin Force the bottom of the Y axis (overrides $beginAtZero). Labeled when a round step reaches it.
      * @param float|null $yMax Force the top of the Y axis.
      * @param bool|null $showPoints Draw a dot on every data point. null: only when there are 24 points or fewer.
      * @param bool $smooth Draw smooth curves (they never overshoot the data).
@@ -31,6 +31,8 @@ final readonly class LineChartOptions
      * @param bool $interactive Add hover tooltips (work when the SVG is inlined in the page or loaded with <object>).
      * @param list<string>|null $colors Series colors for light mode (hex), in order. Default: built-in palette.
      * @param list<string>|null $darkColors Series colors for dark mode (hex), in order.
+     * @param string $titleColor Color (hex) of the title, X title and Y title in light mode.
+     * @param string $darkTitleColor Color (hex) of the title, X title and Y title in dark mode.
      * @param string $fontFamily CSS font stack. Use "inherit" to take the page's font when inlined.
      * @param bool $background Paint the surface color behind the graph (false: transparent).
      * @param string|null $description Text for screen readers. Default: generated from the data.
@@ -55,6 +57,8 @@ final readonly class LineChartOptions
         public bool $interactive = true,
         public ?array $colors = null,
         public ?array $darkColors = null,
+        public string $titleColor = Theme::LIGHT_TITLES,
+        public string $darkTitleColor = Theme::DARK_TITLES,
         public string $fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
         public bool $background = true,
         public ?string $description = null,
@@ -70,10 +74,13 @@ final readonly class LineChartOptions
         if ($height < 160 || $height > 10000) {
             throw new \InvalidArgumentException('height must be between 160 and 10000.');
         }
+        if (($yMin !== null && !is_finite($yMin)) || ($yMax !== null && !is_finite($yMax))) {
+            throw new \InvalidArgumentException('yMin and yMax must be finite numbers.');
+        }
         if ($yMin !== null && $yMax !== null && $yMin >= $yMax) {
             throw new \InvalidArgumentException('yMin must be smaller than yMax.');
         }
-        foreach ([$colors, $darkColors] as $list) {
+        foreach ([$colors, $darkColors, [$titleColor, $darkTitleColor]] as $list) {
             foreach ($list ?? [] as $color) {
                 if (!is_string($color) || preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $color) !== 1) {
                     throw new \InvalidArgumentException('Colors must be hex strings like #257de0.');
