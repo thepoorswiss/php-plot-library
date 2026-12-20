@@ -1,2 +1,88 @@
-# php-plot-library
-A simple library to generate plots
+# PoorSwiss Charts: modern SVG line graphs for PHP
+
+![Example line graph](examples/previews/retirement-income.png)
+
+No dependencies (only `mbstring`, which WordPress already needs). Tested on PHP 8.4 and 8.3.
+
+## Install
+
+Copy this folder into your theme or plugin, then:
+
+```php
+require_once __DIR__ . '/php-line-graph/autoload.php';
+```
+
+(or add it to Composer: the `PoorSwiss\Charts\` namespace maps to `src/`.)
+
+## Basic use
+
+```php
+use PoorSwiss\Charts\LineChart;
+
+$chart = new LineChart(
+    title:   'Yearly income in retirement',
+    xTitle:  'Age',
+    yTitle:  'Income per year',
+    legends: ['AVS', 'LPP'],
+    xLabels: [65, 66, 67, 68],
+    series:  [
+        [29400, 29700, 30000, 30300], // AVS
+        [24000, 24000, 24000, 24000], // LPP
+    ],
+);
+
+$chart->save('/path/to/wp-content/uploads/graphs/income.svg'); // creates folders, atomic write
+$svg = $chart->render();                                     // or get the SVG as a string
+```
+
+Rules:
+
+- One legend per series, and each series has exactly one value per x label.
+- Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
+- `null` or `''` leaves a gap in the line (it is not drawn as zero).
+- Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
+
+## Options
+
+Pass a `LineChartOptions` with only what you want to change:
+
+```php
+use PoorSwiss\Charts\{LineChartOptions, NumberFormat, ColorScheme, EndLabels};
+
+new LineChart(..., options: new LineChartOptions(
+    numberFormat: new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: 'CHF '),
+    smooth: true,
+));
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `width`, `height` | 800, 450 | Size of the viewBox. The SVG scales down to its container. |
+| `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). |
+| `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
+| `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
+| `yMin`, `yMax` | null | Force the Y axis range. |
+| `smooth` | false | Smooth curves that never overshoot the data. |
+| `area` | false | Light wash under each line. |
+| `showPoints` | null | Dots on every point. null: only with 24 points or fewer. |
+| `endLabels` | `EndLabels::Value` | Text at the end of each line: `None`, `Value`, `Name`, `NameAndValue`. Labels are spread apart so they never overlap. |
+| `colorScheme` | `ColorScheme::Light` | `Light`, `Dark`, or `Auto` (follows the visitor's system dark mode). |
+| `interactive` | true | Hover tooltips with all values for that x (pure CSS, no JavaScript). |
+| `colors`, `darkColors` | built-in palette | Your own series colors (hex), in order. The built-in 8 colors are colorblind-checked. |
+| `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
+| `background` | true | false for a transparent background. |
+| `description` | generated | Screen reader text. By default it describes each series' start and end values. |
+| `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
+
+## Showing it in WordPress
+
+- **Inline (recommended):** `echo file_get_contents($path);` or `echo $chart->render();` in your shortcode. Tooltips work, and `fontFamily: 'inherit'` picks up your theme font. Each graph's styles are scoped to its own id, so several graphs on one page don't clash.
+- **`<img src="...svg">`:** simplest and cacheable, but browsers disable hover inside images, so there are no tooltips. The graph itself looks the same.
+- **`<object data="...svg" type="image/svg+xml">`:** cacheable and tooltips work.
+
+## Tests and examples
+
+```sh
+php tests/run.php        # 53 checks, no PHPUnit needed
+php examples/demo.php    # writes 4 sample graphs to examples/output/
+```

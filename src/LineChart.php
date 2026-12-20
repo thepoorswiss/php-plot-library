@@ -1,0 +1,854 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PoorSwiss\Charts;
+
+use PoorSwiss\Charts\Internal\NiceScale;
+use PoorSwiss\Charts\Internal\Svg;
+use PoorSwiss\Charts\Internal\TextMetrics;
+
+/**
+ * A line graph rendered as a standalone SVG.
+ *
+ *     $chart = new LineChart(
+ *         title: 'Income in retirement',
+ *         xTitle: 'Age',
+ *         yTitle: 'Yearly income (CHF)',
+ *         legends: ['AVS', 'LPP'],
+ *         xLabels: [65, 66, 67],
+ *         series: [[30000, 30000, 30500], [24000, 24000, 24000]],
+ *     );
+ *     $chart->save('/var/www/wp-content/uploads/graphs/income.svg');
+ */
+final class LineChart
+{
+    private const float LINE_WIDTH = 2.0;
+    private const float POINT_RADIUS = 4.0;
+
+    /** @var list<string> */
+    private readonly array $legends;
+    /** @var list<string> */
+    private readonly array $xLabels;
+    /** @var list<list<float|null>> */
+    private readonly array $series;
+    private readonly LineChartOptions $options;
+
+    /**
+     * @param string $title Graph title (empty string for none).
+     * @param string $xTitle Title of the horizontal axis (empty string for none).
+     * @param string $yTitle Title of the vertical axis (empty string for none).
+     * @param list<string> $legends One name per series.
+     * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
+     * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
+     *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
+     */
+    public function __construct(
+        private readonly string $title,
+        private readonly string $xTitle,
+        private readonly string $yTitle,
+        array $legends,
+        array $xLabels,
+        array $series,
+        ?LineChartOptions $options = null,
+    ) {
+        $this->options = $options ?? new LineChartOptions();
+
+        $legends = array_values($legends);
+        $xLabels = array_values($xLabels);
+        $series = array_values($series);
+
+        if ($xLabels === []) {
+            throw new \InvalidArgumentException('xLabels must not be empty.');
+        }
+        if ($series === []) {
+            throw new \InvalidArgumentException('series must contain at least one series.');
+        }
+        if (count($legends) !== count($series)) {
+            throw new \InvalidArgumentException(sprintf(
+                'There must be one legend per series: got %d legends and %d series.',
+                count($legends),
+                count($series),
+            ));
+        }
+
+        $colorCount = count($this->options->colors ?? Theme::LIGHT_SERIES);
+        if (count($series) > $colorCount) {
+            throw new \InvalidArgumentException(sprintf(
+                'At most %d series are supported with the current colors; got %d. Pass more colors or split the graph.',
+                $colorCount,
+                count($series),
+            ));
+        }
+        if ($this->options->darkColors !== null && count($series) > count($this->options->darkColors)) {
+            throw new \InvalidArgumentException('Not enough darkColors for the number of series.');
+        }
+
+        foreach ($legends as $i => $legend) {
+            if (!is_string($legend) && !is_int($legend) && !is_float($legend)) {
+                throw new \InvalidArgumentException(sprintf('Legend #%d must be a string.', $i));
+            }
+        }
+        foreach ($xLabels as $i => $label) {
+            if (!is_string($label) && !is_int($label) && !is_float($label)) {
+                throw new \InvalidArgumentException(sprintf('X label #%d must be a string or a number.', $i));
+            }
+        }
+
+        $clean = [];
+        $hasValue = false;
+        foreach ($series as $s => $values) {
+            if (!is_array($values)) {
+                throw new \InvalidArgumentException(sprintf('Series #%d must be a list of values.', $s));
+            }
+            $values = array_values($values);
+            if (count($values) !== count($xLabels)) {
+                throw new \InvalidArgumentException(sprintf(
+                    'Series "%s" has %d values but there are %d x labels.',
+                    (string) $legends[$s],
+                    count($values),
+                    count($xLabels),
+                ));
+            }
+            $row = [];
+            foreach ($values as $i => $v) {
+                if ($v === null || (is_string($v) && trim($v) === '')) {
+                    $row[] = null;
+                    continue;
+                }
+                if (is_string($v)) {
+                    $v = trim($v);
+                }
+                if (!is_int($v) && !is_float($v) && !(is_string($v) && is_numeric($v))) {
+                    throw new \InvalidArgumentException(sprintf(
+                        'Value #%d of series "%s" is not a number.',
+                        $i,
+                        (string) $legends[$s],
+                    ));
+                }
+                $f = (float) $v;
+                if (!is_finite($f)) {
+                    throw new \InvalidArgumentException(sprintf(
+                        'Value #%d of series "%s" is not finite.',
+                        $i,
+                        (string) $legends[$s],
+                    ));
+                }
+                $row[] = $f;
+                $hasValue = true;
+            }
+            $clean[] = $row;
+        }
+
+        if (!$hasValue) {
+            throw new \InvalidArgumentException('The graph has no values to plot.');
+        }
+
+        $this->legends = array_map(static fn ($l): string => (string) $l, $legends);
+        $this->xLabels = array_map(static fn ($l): string => (string) $l, $xLabels);
+        $this->series = $clean;
+    }
+
+    /**
+     * Writes the SVG to $path, creating missing folders. The write is atomic:
+     * a page never reads a half-written file.
+     */
+    public function save(string $path): void
+    {
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException(sprintf('Cannot create folder "%s".', $dir));
+        }
+
+        $tmp = @tempnam($dir, '.chart-');
+        if ($tmp === false) {
+            throw new \RuntimeException(sprintf('Cannot write in folder "%s".', $dir));
+        }
+
+        try {
+            if (@file_put_contents($tmp, $this->render()) === false) {
+                throw new \RuntimeException(sprintf('Cannot write "%s".', $tmp));
+            }
+            @chmod($tmp, 0644);
+            if (!@rename($tmp, $path)) {
+                throw new \RuntimeException(sprintf('Cannot move the graph to "%s".', $path));
+            }
+        } finally {
+            if (is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+    }
+
+    /** Returns the SVG document as a string. */
+    public function render(): string
+    {
+        $o = $this->options;
+        $light = Theme::light($o->colors);
+        $dark = Theme::dark($o->darkColors ?? ($o->colors !== null ? $o->colors : null));
+        $theme = $o->colorScheme === ColorScheme::Dark ? $dark : $light;
+
+        $W = (float) $o->width;
+        $H = (float) $o->height;
+        $compact = $W < 520;
+        $pad = $compact ? 12.0 : 20.0;
+        $titleSize = $compact ? 16.0 : 19.0;
+        $legendSize = 13.0;
+        $axisSize = 12.0;
+        $n = count($this->xLabels);
+        $seriesCount = count($this->series);
+        $id = $o->id ?? $this->defaultId();
+
+        $out = [];
+
+        // ---------- Vertical layout: title, legend, y title ----------
+        $y = $pad;
+        $titleLines = $this->title === '' ? [] : TextMetrics::wrap($this->title, $titleSize, $W - 2 * $pad, true);
+        $titleSvg = '';
+        foreach ($titleLines as $i => $line) {
+            $baseline = $y + $titleSize * 0.95 + $i * $titleSize * 1.3;
+            $titleSvg .= sprintf(
+                '<text class="t1" x="%s" y="%s" font-size="%s" font-weight="650" fill="%s">%s</text>',
+                Svg::n($pad),
+                Svg::n($baseline),
+                Svg::n($titleSize),
+                $theme->textPrimary,
+                Svg::esc($line),
+            );
+        }
+        if ($titleLines !== []) {
+            $y += count($titleLines) * $titleSize * 1.3 + 8;
+        }
+
+        $legendSvg = '';
+        if ($seriesCount >= 2) {
+            $rowHeight = 20.0;
+            $x = $pad;
+            $rowY = $y + 10;
+            foreach ($this->legends as $s => $legend) {
+                $itemWidth = 18 + 7 + TextMetrics::width($legend, $legendSize);
+                if ($x > $pad && $x + $itemWidth > $W - $pad) {
+                    $x = $pad;
+                    $rowY += $rowHeight;
+                }
+                $color = $theme->series[$s];
+                $legendSvg .= sprintf(
+                    '<line class="s%1$d" x1="%2$s" y1="%3$s" x2="%4$s" y2="%3$s" stroke="%5$s" stroke-width="3" stroke-linecap="round"/>'
+                    . '<text class="t1" x="%6$s" y="%3$s" dy="0.35em" font-size="%7$s" fill="%8$s">%9$s</text>',
+                    $s,
+                    Svg::n($x + 1.5),
+                    Svg::n($rowY),
+                    Svg::n($x + 16.5),
+                    $color,
+                    Svg::n($x + 25),
+                    Svg::n($legendSize),
+                    $theme->textPrimary,
+                    Svg::esc($legend),
+                );
+                $x += $itemWidth + 20;
+            }
+            $y = $rowY + 10 + 10;
+        }
+
+        $yTitleY = null;
+        if ($this->yTitle !== '') {
+            $yTitleY = $y + $axisSize;
+            $y += $axisSize + 10;
+        }
+
+        $plotTop = $y + 8;
+        $plotBottom = $H - $pad - $axisSize - 10 - ($this->xTitle !== '' ? $axisSize + 12 : 0);
+        if ($plotBottom - $plotTop < 40) {
+            throw new \InvalidArgumentException('The graph is too short for its title and legend. Increase height.');
+        }
+        $plotHeight = $plotBottom - $plotTop;
+
+        // ---------- Y scale ----------
+        [$dataMin, $dataMax] = $this->dataRange();
+        if ($o->beginAtZero) {
+            if ($dataMin > 0) {
+                $dataMin = 0.0;
+            }
+            if ($dataMax < 0) {
+                $dataMax = 0.0;
+            }
+        }
+        if ($o->yMin !== null) {
+            $dataMin = $o->yMin;
+        }
+        if ($o->yMax !== null) {
+            $dataMax = $o->yMax;
+        }
+        $targetTicks = (int) max(3, min(9, round($plotHeight / 55) + 1));
+        $scale = NiceScale::compute($dataMin, $dataMax, $targetTicks, $o->yMin !== null, $o->yMax !== null);
+        $maxAbs = max(abs($scale->min), abs($scale->max));
+        $tickLabels = [];
+        foreach ($scale->ticks as $tick) {
+            $tickLabels[] = $this->formatAxis($tick, $scale->decimals, $maxAbs);
+        }
+
+        // ---------- Horizontal layout ----------
+        $yLabelWidth = 0.0;
+        foreach ($tickLabels as $label) {
+            $yLabelWidth = max($yLabelWidth, TextMetrics::width($label, $axisSize));
+        }
+        $firstXLabelHalf = TextMetrics::width($this->xLabels[0], $axisSize) / 2;
+        $lastXLabelHalf = TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2;
+
+        $plotLeft = $pad + max($yLabelWidth + 10, $firstXLabelHalf - 4);
+
+        $endLabels = $this->endLabelTexts();
+        $endLabelWidth = 0.0;
+        foreach ($endLabels as $text) {
+            $endLabelWidth = max($endLabelWidth, TextMetrics::width($text, $axisSize, true));
+        }
+        $rightReserve = $endLabels !== [] ? $endLabelWidth + 12 : 0.0;
+        if ($rightReserve > ($W - $plotLeft) * 0.3) {
+            // Labels would squash the graph: the legend and tooltips carry them instead.
+            $endLabels = [];
+            $rightReserve = 0.0;
+        }
+        $plotRight = $W - $pad - max($rightReserve, $lastXLabelHalf - 4, 6);
+        $plotWidth = $plotRight - $plotLeft;
+
+        $xAt = static fn (int $i): float => $n === 1 ? ($plotLeft + $plotRight) / 2 : $plotLeft + $i * $plotWidth / ($n - 1);
+        $yAt = static fn (float $v): float => $plotBottom - ($v - $scale->min) / ($scale->max - $scale->min) * $plotHeight;
+
+        // ---------- Grid and Y axis ----------
+        $gridSvg = '';
+        foreach ($scale->ticks as $i => $tick) {
+            $ty = $yAt($tick);
+            $isZero = abs($tick) < 1e-12;
+            $isBottom = abs($ty - $plotBottom) < 0.5;
+            $gridSvg .= sprintf(
+                '<line class="%s" x1="%s" y1="%3$s" x2="%4$s" y2="%3$s" stroke="%5$s" stroke-width="1" shape-rendering="crispEdges"/>',
+                $isZero || $isBottom ? 'base' : 'grid',
+                Svg::n($plotLeft),
+                Svg::n($ty),
+                Svg::n($plotRight),
+                $isZero || $isBottom ? $theme->baseline : $theme->grid,
+            );
+            $gridSvg .= sprintf(
+                '<text class="t2" x="%s" y="%s" dy="0.32em" text-anchor="end" font-size="%s" fill="%s">%s</text>',
+                Svg::n($plotLeft - 10),
+                Svg::n($ty),
+                Svg::n($axisSize),
+                $theme->textSecondary,
+                Svg::esc($tickLabels[$i]),
+            );
+        }
+        if ($scale->min < 0 && $scale->max > 0 && !in_array(0.0, $scale->ticks, true)) {
+            $zy = $yAt(0.0);
+            $gridSvg .= sprintf(
+                '<line class="base" x1="%s" y1="%2$s" x2="%3$s" y2="%2$s" stroke="%4$s" stroke-width="1" shape-rendering="crispEdges"/>',
+                Svg::n($plotLeft),
+                Svg::n($zy),
+                Svg::n($plotRight),
+                $theme->baseline,
+            );
+        }
+
+        $yTitleSvg = '';
+        if ($yTitleY !== null) {
+            $yTitleSvg = sprintf(
+                '<text class="t2" x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                Svg::n($pad),
+                Svg::n($yTitleY),
+                Svg::n($axisSize),
+                $theme->textSecondary,
+                Svg::esc($this->yTitle),
+            );
+        }
+
+        // ---------- X axis ----------
+        $xLabelBaseline = $plotBottom + 10 + $axisSize * 0.8;
+        $maxLabelWidth = 0.0;
+        foreach ($this->xLabels as $label) {
+            $maxLabelWidth = max($maxLabelWidth, TextMetrics::width($label, $axisSize));
+        }
+        $slot = $n > 1 ? $plotWidth / ($n - 1) : $plotWidth;
+        $every = $n > 1 ? max(1, (int) ceil(($maxLabelWidth + 14) / $slot)) : 1;
+        // Prefer round steps (1, 2, 5, 10, ...) so labels land on readable values.
+        foreach ([1, 2, 3, 4, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000] as $nice) {
+            if ($nice >= $every) {
+                $every = $nice;
+                break;
+            }
+        }
+        $xAxisSvg = '';
+        for ($i = 0; $i < $n; $i += $every) {
+            $xAxisSvg .= sprintf(
+                '<text class="t2" x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>',
+                Svg::n($xAt($i)),
+                Svg::n($xLabelBaseline),
+                Svg::n($axisSize),
+                $theme->textSecondary,
+                Svg::esc($this->xLabels[$i]),
+            );
+        }
+        if ($this->xTitle !== '') {
+            $xAxisSvg .= sprintf(
+                '<text class="t2" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                Svg::n(($plotLeft + $plotRight) / 2),
+                Svg::n($H - $pad),
+                Svg::n($axisSize),
+                $theme->textSecondary,
+                Svg::esc($this->xTitle),
+            );
+        }
+
+        // ---------- Series ----------
+        $points = [];
+        foreach ($this->series as $s => $values) {
+            $row = [];
+            foreach ($values as $i => $v) {
+                $row[] = $v === null ? null : [$xAt($i), $yAt($v)];
+            }
+            $points[$s] = $row;
+        }
+
+        $clipId = $id . '-clip';
+        $seriesSvg = sprintf('<g clip-path="url(#%s)">', $clipId);
+
+        if ($o->area) {
+            $baseValue = min(max(0.0, $scale->min), $scale->max);
+            $baseY = $yAt($baseValue);
+            foreach ($points as $s => $row) {
+                foreach (Svg::runs($row) as $run) {
+                    if (count($run) < 2) {
+                        continue;
+                    }
+                    $line = $o->smooth ? Svg::smoothPath($run) : Svg::linePath($run);
+                    $last = $run[count($run) - 1];
+                    $d = $line . 'L' . Svg::n($last[0]) . ' ' . Svg::n($baseY) . 'L' . Svg::n($run[0][0]) . ' ' . Svg::n($baseY) . 'Z';
+                    $seriesSvg .= sprintf(
+                        '<path class="f%d" d="%s" fill="%s" fill-opacity="0.1" stroke="none"/>',
+                        $s,
+                        $d,
+                        $theme->series[$s],
+                    );
+                }
+            }
+        }
+
+        foreach ($points as $s => $row) {
+            $d = $o->smooth ? Svg::smoothPath($row) : Svg::linePath($row);
+            $seriesSvg .= sprintf(
+                '<path class="s%d" d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="round" stroke-linecap="round"/>',
+                $s,
+                $d,
+                $theme->series[$s],
+                Svg::n(self::LINE_WIDTH),
+            );
+        }
+        $seriesSvg .= '</g>';
+
+        $showPoints = $o->showPoints ?? ($n <= 24);
+        $pointsSvg = '';
+        foreach ($points as $s => $row) {
+            foreach ($row as $i => $p) {
+                if ($p === null) {
+                    continue;
+                }
+                $isolated = ($row[$i - 1] ?? null) === null && ($row[$i + 1] ?? null) === null;
+                if (!$showPoints && !$isolated) {
+                    continue;
+                }
+                $pointsSvg .= $this->dot($s, $p[0], $p[1], self::POINT_RADIUS, $theme);
+            }
+        }
+
+        // ---------- End labels ----------
+        $endSvg = '';
+        if ($endLabels !== []) {
+            $items = [];
+            foreach ($endLabels as $s => $text) {
+                $p = $points[$s][$n - 1];
+                $items[] = ['s' => $s, 'text' => $text, 'lineY' => $p[1], 'y' => $p[1]];
+                if (!$showPoints) {
+                    $endSvg .= $this->dot($s, $p[0], $p[1], self::POINT_RADIUS, $theme);
+                }
+            }
+            $items = $this->spreadLabels($items, 15.0, $plotTop, $plotBottom);
+            foreach ($items as $item) {
+                $labelX = $plotRight + 12;
+                if (abs($item['y'] - $item['lineY']) > 1.5) {
+                    $endSvg .= sprintf(
+                        '<path class="grid-strong" d="M%s %sL%s %s" fill="none" stroke="%s" stroke-width="1"/>',
+                        Svg::n($plotRight + 5),
+                        Svg::n($item['lineY']),
+                        Svg::n($labelX - 3),
+                        Svg::n($item['y']),
+                        $theme->baseline,
+                    );
+                }
+                $endSvg .= sprintf(
+                    '<text class="t1" x="%s" y="%s" dy="0.32em" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                    Svg::n($labelX),
+                    Svg::n($item['y']),
+                    Svg::n($axisSize),
+                    $theme->textPrimary,
+                    Svg::esc($item['text']),
+                );
+            }
+        }
+
+        // ---------- Hover layer ----------
+        $hoverSvg = $o->interactive
+            ? $this->hoverLayer($points, $xAt, $plotLeft, $plotRight, $plotTop, $plotBottom, $W, $theme, $id)
+            : '';
+
+        // ---------- Assemble ----------
+        $titleId = $id . '-title';
+        $descId = $id . '-desc';
+        $out[] = sprintf(
+            '<svg xmlns="http://www.w3.org/2000/svg" id="%s" class="poorswiss-chart" viewBox="0 0 %s %s" width="%2$s" height="%3$s" role="img" aria-labelledby="%s %s" font-family="%s" style="max-width:100%%;height:auto">',
+            Svg::esc($id),
+            Svg::n($W),
+            Svg::n($H),
+            Svg::esc($titleId),
+            Svg::esc($descId),
+            Svg::esc($o->fontFamily),
+        );
+        $out[] = sprintf('<title id="%s">%s</title>', Svg::esc($titleId), Svg::esc($this->title !== '' ? $this->title : 'Line graph'));
+        $out[] = sprintf('<desc id="%s">%s</desc>', Svg::esc($descId), Svg::esc($o->description ?? $this->defaultDescription()));
+        $out[] = '<style>' . $this->css($id, $light, $dark) . '</style>';
+        $out[] = sprintf(
+            '<defs><clipPath id="%s"><rect x="%s" y="%s" width="%s" height="%s"/></clipPath></defs>',
+            Svg::esc($clipId),
+            Svg::n($plotLeft - self::POINT_RADIUS),
+            Svg::n($plotTop - self::POINT_RADIUS),
+            Svg::n($plotWidth + 2 * self::POINT_RADIUS),
+            Svg::n($plotHeight + 2 * self::POINT_RADIUS),
+        );
+        if ($o->background) {
+            $out[] = sprintf('<rect class="bg" width="100%%" height="100%%" fill="%s"/>', $theme->surface);
+        }
+        $out[] = $titleSvg . $legendSvg . $yTitleSvg;
+        $out[] = '<g>' . $gridSvg . '</g>';
+        $out[] = '<g>' . $xAxisSvg . '</g>';
+        $out[] = $seriesSvg;
+        $out[] = '<g>' . $pointsSvg . '</g>';
+        $out[] = '<g>' . $endSvg . '</g>';
+        $out[] = $hoverSvg;
+        $out[] = '</svg>';
+
+        return implode("\n", $out) . "\n";
+    }
+
+    // =====================================================================
+
+    /** @return array{0: float, 1: float} */
+    private function dataRange(): array
+    {
+        $min = INF;
+        $max = -INF;
+        foreach ($this->series as $values) {
+            foreach ($values as $v) {
+                if ($v !== null) {
+                    $min = min($min, $v);
+                    $max = max($max, $v);
+                }
+            }
+        }
+
+        return [$min, $max];
+    }
+
+    private function formatValue(float $value): string
+    {
+        if ($this->options->formatter !== null) {
+            return (string) ($this->options->formatter)($value);
+        }
+
+        return $this->options->numberFormat->format($value);
+    }
+
+    private function formatAxis(float $value, int $stepDecimals, float $maxAbs): string
+    {
+        if ($this->options->formatter !== null) {
+            return (string) ($this->options->formatter)($value);
+        }
+
+        return $this->options->numberFormat->formatAxis($value, $stepDecimals, $maxAbs);
+    }
+
+    /**
+     * Text of each end label, keyed by series index. Only series that have a value
+     * at the last x position get one.
+     *
+     * @return array<int, string>
+     */
+    private function endLabelTexts(): array
+    {
+        $mode = $this->options->endLabels;
+        if ($mode === EndLabels::None) {
+            return [];
+        }
+        $last = count($this->xLabels) - 1;
+        $texts = [];
+        foreach ($this->series as $s => $values) {
+            $v = $values[$last];
+            if ($v === null) {
+                continue;
+            }
+            $texts[$s] = match ($mode) {
+                EndLabels::Value => $this->formatValue($v),
+                EndLabels::Name => $this->legends[$s],
+                EndLabels::NameAndValue => $this->legends[$s] . ' ' . $this->formatValue($v),
+            };
+        }
+
+        return $texts;
+    }
+
+    /**
+     * Moves labels apart vertically so none overlap, keeping them inside the plot.
+     *
+     * @param list<array{s: int, text: string, lineY: float, y: float}> $items
+     * @return list<array{s: int, text: string, lineY: float, y: float}>
+     */
+    private function spreadLabels(array $items, float $gap, float $top, float $bottom): array
+    {
+        usort($items, static fn (array $a, array $b): int => $a['lineY'] <=> $b['lineY']);
+        $count = count($items);
+        for ($i = 1; $i < $count; $i++) {
+            if ($items[$i]['y'] - $items[$i - 1]['y'] < $gap) {
+                $items[$i]['y'] = $items[$i - 1]['y'] + $gap;
+            }
+        }
+        if ($count > 0 && $items[$count - 1]['y'] > $bottom) {
+            $items[$count - 1]['y'] = $bottom;
+            for ($i = $count - 2; $i >= 0; $i--) {
+                if ($items[$i + 1]['y'] - $items[$i]['y'] < $gap) {
+                    $items[$i]['y'] = $items[$i + 1]['y'] - $gap;
+                }
+            }
+        }
+        if ($count > 0 && $items[0]['y'] < $top - 6) {
+            $shift = $top - 6 - $items[0]['y'];
+            foreach ($items as &$item) {
+                $item['y'] += $shift;
+            }
+            unset($item);
+        }
+
+        return $items;
+    }
+
+    private function dot(int $s, float $x, float $y, float $r, Theme $theme): string
+    {
+        return sprintf(
+            '<circle class="f%d ring" cx="%s" cy="%s" r="%s" fill="%s" stroke="%s" stroke-width="2"/>',
+            $s,
+            Svg::n($x),
+            Svg::n($y),
+            Svg::n($r),
+            $theme->series[$s],
+            $theme->surface,
+        );
+    }
+
+    /**
+     * One invisible column per x position. Hovering it shows a crosshair, larger
+     * dots and a tooltip with every series' value. Pure CSS, no JavaScript.
+     *
+     * @param array<int, list<array{0: float, 1: float}|null>> $points
+     * @param \Closure(int): float $xAt
+     */
+    private function hoverLayer(
+        array $points,
+        \Closure $xAt,
+        float $plotLeft,
+        float $plotRight,
+        float $plotTop,
+        float $plotBottom,
+        float $W,
+        Theme $theme,
+        string $id,
+    ): string {
+        $n = count($this->xLabels);
+        $size = 12.0;
+        $rowHeight = 19.0;
+        $padX = 10.0;
+        $headerHeight = 22.0;
+
+        $nameWidth = 0.0;
+        foreach ($this->legends as $legend) {
+            $nameWidth = max($nameWidth, TextMetrics::width($legend, $size));
+        }
+
+        $svg = '<g class="hover">';
+        for ($i = 0; $i < $n; $i++) {
+            $x = $xAt($i);
+            $half = $n > 1 ? ($plotRight - $plotLeft) / ($n - 1) / 2 : ($plotRight - $plotLeft) / 2;
+            $bandLeft = max($plotLeft - 8, $x - $half);
+            $bandRight = min($plotRight + 8, $x + $half);
+
+            $rows = [];
+            $valueWidth = 0.0;
+            foreach ($this->series as $s => $values) {
+                $text = $values[$i] === null ? '–' : $this->formatValue($values[$i]);
+                $rows[] = [$s, $text];
+                $valueWidth = max($valueWidth, TextMetrics::width($text, $size, true));
+            }
+            $header = $this->xLabels[$i];
+            $headerWidth = TextMetrics::width($header, $size, true);
+            $tipWidth = max($headerWidth, 14 + $nameWidth + 18 + $valueWidth) + 2 * $padX;
+            $tipHeight = $headerHeight + count($rows) * $rowHeight + 6;
+
+            $tipX = $x + 14;
+            if ($tipX + $tipWidth > $W - 4) {
+                $tipX = $x - 14 - $tipWidth;
+            }
+            $tipX = max(4.0, $tipX);
+            $tipY = $plotTop;
+
+            $svg .= '<g class="h">';
+            $svg .= sprintf(
+                '<rect class="band" x="%s" y="%s" width="%s" height="%s" fill="#000" fill-opacity="0" pointer-events="all"/>',
+                Svg::n($bandLeft),
+                Svg::n($plotTop - 8),
+                Svg::n(max(1.0, $bandRight - $bandLeft)),
+                Svg::n($plotBottom - $plotTop + 16),
+            );
+            $svg .= '<g class="tip">';
+            $svg .= sprintf(
+                '<line class="xh" x1="%1$s" y1="%2$s" x2="%1$s" y2="%3$s" stroke="%4$s" stroke-width="1" stroke-opacity="0.6"/>',
+                Svg::n($x),
+                Svg::n($plotTop),
+                Svg::n($plotBottom),
+                $theme->textSecondary,
+            );
+            foreach ($points as $s => $row) {
+                if ($row[$i] !== null) {
+                    $svg .= $this->dot($s, $row[$i][0], $row[$i][1], 5.0, $theme);
+                }
+            }
+            $svg .= sprintf(
+                '<rect class="tipbox" x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" filter="url(#%s-shadow)"/>',
+                Svg::n($tipX),
+                Svg::n($tipY),
+                Svg::n($tipWidth),
+                Svg::n($tipHeight),
+                $theme->surface,
+                $theme->tooltipBorder,
+                Svg::esc($id),
+            );
+            $svg .= sprintf(
+                '<text class="t1" x="%s" y="%s" font-size="%s" font-weight="650" fill="%s">%s</text>',
+                Svg::n($tipX + $padX),
+                Svg::n($tipY + 17),
+                Svg::n($size),
+                $theme->textPrimary,
+                Svg::esc($header),
+            );
+            foreach ($rows as $r => [$s, $text]) {
+                $ry = $tipY + $headerHeight + $r * $rowHeight + 9;
+                $svg .= sprintf(
+                    '<line class="s%1$d" x1="%2$s" y1="%3$s" x2="%4$s" y2="%3$s" stroke="%5$s" stroke-width="3" stroke-linecap="round"/>',
+                    $s,
+                    Svg::n($tipX + $padX + 1.5),
+                    Svg::n($ry),
+                    Svg::n($tipX + $padX + 9.5),
+                    $theme->series[$s],
+                );
+                $svg .= sprintf(
+                    '<text class="t2" x="%s" y="%s" dy="0.32em" font-size="%s" fill="%s">%s</text>',
+                    Svg::n($tipX + $padX + 14),
+                    Svg::n($ry),
+                    Svg::n($size),
+                    $theme->textSecondary,
+                    Svg::esc($this->legends[$s]),
+                );
+                $svg .= sprintf(
+                    '<text class="t1" x="%s" y="%s" dy="0.32em" text-anchor="end" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                    Svg::n($tipX + $tipWidth - $padX),
+                    Svg::n($ry),
+                    Svg::n($size),
+                    $theme->textPrimary,
+                    Svg::esc($text),
+                );
+            }
+            $svg .= '</g></g>';
+        }
+        $svg .= '</g>';
+
+        $filter = sprintf(
+            '<defs><filter id="%s-shadow" x="-20%%" y="-20%%" width="140%%" height="160%%">'
+            . '<feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000" flood-opacity="0.12"/></filter></defs>',
+            Svg::esc($id),
+        );
+
+        return $filter . $svg;
+    }
+
+    private function css(string $id, Theme $light, Theme $dark): string
+    {
+        $sel = '#' . $id;
+        $css = sprintf('%1$s .hover .tip{opacity:0;transition:opacity .12s ease;pointer-events:none}', $sel)
+            . sprintf('%1$s .hover .h:hover .tip{opacity:1}', $sel)
+            . sprintf('%1$s text{font-variant-numeric:tabular-nums}', $sel);
+
+        if ($this->options->colorScheme === ColorScheme::Auto) {
+            $css .= '@media (prefers-color-scheme: dark){' . $this->themeRules($sel, $dark) . '}';
+        }
+
+        return $css;
+    }
+
+    /** CSS rules that repaint every themed element in $theme's colors. */
+    private function themeRules(string $sel, Theme $t): string
+    {
+        $css = sprintf(
+            '%1$s .bg{fill:%2$s}%1$s .t1{fill:%3$s}%1$s .t2{fill:%4$s}%1$s .grid{stroke:%5$s}'
+            . '%1$s .base,%1$s .grid-strong{stroke:%6$s}%1$s .ring{stroke:%2$s}%1$s .xh{stroke:%4$s}'
+            . '%1$s .tipbox{fill:%2$s;stroke:%7$s}',
+            $sel,
+            $t->surface,
+            $t->textPrimary,
+            $t->textSecondary,
+            $t->grid,
+            $t->baseline,
+            $t->tooltipBorder,
+        );
+        foreach ($this->series as $s => $_) {
+            $css .= sprintf('%1$s .s%2$d{stroke:%3$s}%1$s .f%2$d{fill:%3$s}', $sel, $s, $t->series[$s]);
+        }
+
+        return $css;
+    }
+
+    private function defaultId(): string
+    {
+        return 'lc-' . hash('crc32b', serialize([$this->title, $this->legends, $this->xLabels, $this->series]));
+    }
+
+    private function defaultDescription(): string
+    {
+        $n = count($this->xLabels);
+        $text = sprintf(
+            'Line graph of %s over %s, from %s to %s.',
+            implode(', ', $this->legends),
+            $this->xTitle !== '' ? $this->xTitle : 'the x axis',
+            $this->xLabels[0],
+            $this->xLabels[$n - 1],
+        );
+        $parts = [];
+        foreach ($this->series as $s => $values) {
+            $first = null;
+            $last = null;
+            foreach ($values as $v) {
+                if ($v !== null) {
+                    $first ??= $v;
+                    $last = $v;
+                }
+            }
+            if ($first !== null) {
+                $parts[] = sprintf('%s goes from %s to %s', $this->legends[$s], $this->formatValue($first), $this->formatValue($last));
+            }
+        }
+
+        return $text . ($parts !== [] ? ' ' . implode('; ', $parts) . '.' : '');
+    }
+}
