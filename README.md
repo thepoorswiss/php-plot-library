@@ -68,6 +68,7 @@ new LineChart(..., options: new LineChartOptions(
 | `endLabels` | `EndLabels::Value` | Text at the end of each line: `None`, `Value`, `Name`, `NameAndValue`. Labels are spread apart so they never overlap. |
 | `colorScheme` | `ColorScheme::Light` | `Light`, `Dark`, or `Auto` (follows the visitor's system dark mode). |
 | `interactive` | true | Hover tooltips with all values for that x (pure CSS, no JavaScript). |
+| `titleColor`, `darkTitleColor` | `#115583`, `#7cb8e4` | Color of the title, X title and Y title (hex), in light and dark mode. |
 | `colors`, `darkColors` | built-in palette | Your own series colors (hex), in order. The built-in 8 colors are colorblind-checked. |
 | `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
 | `background` | true | false for a transparent background. |

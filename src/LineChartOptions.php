@@ -28,6 +28,8 @@ final readonly class LineChartOptions
      * @param bool $interactive Add hover tooltips (work when the SVG is inlined in the page or loaded with <object>).
      * @param list<string>|null $colors Series colors for light mode (hex), in order. Default: built-in palette.
      * @param list<string>|null $darkColors Series colors for dark mode (hex), in order.
+     * @param string $titleColor Color (hex) of the title, X title and Y title in light mode.
+     * @param string $darkTitleColor Color (hex) of the title, X title and Y title in dark mode.
      * @param string $fontFamily CSS font stack. Use "inherit" to take the page's font when inlined.
      * @param bool $background Paint the surface color behind the graph (false: transparent).
      * @param string|null $description Text for screen readers. Default: generated from the data.
@@ -49,6 +51,8 @@ final readonly class LineChartOptions
         public bool $interactive = true,
         public ?array $colors = null,
         public ?array $darkColors = null,
+        public string $titleColor = Theme::LIGHT_TITLES,
+        public string $darkTitleColor = Theme::DARK_TITLES,
         public string $fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
         public bool $background = true,
         public ?string $description = null,
@@ -65,7 +69,7 @@ final readonly class LineChartOptions
         if ($yMin !== null && $yMax !== null && $yMin >= $yMax) {
             throw new \InvalidArgumentException('yMin must be smaller than yMax.');
         }
-        foreach ([$colors, $darkColors] as $list) {
+        foreach ([$colors, $darkColors, [$titleColor, $darkTitleColor]] as $list) {
             foreach ($list ?? [] as $color) {
                 if (!is_string($color) || preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $color) !== 1) {
                     throw new \InvalidArgumentException('Colors must be hex strings like #257de0.');

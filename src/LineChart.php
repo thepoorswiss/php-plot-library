@@ -184,8 +184,8 @@ final class LineChart
     public function render(): string
     {
         $o = $this->options;
-        $light = Theme::light($o->colors);
-        $dark = Theme::dark($o->darkColors ?? ($o->colors !== null ? $o->colors : null));
+        $light = Theme::light($o->colors, $o->titleColor);
+        $dark = Theme::dark($o->darkColors ?? ($o->colors !== null ? $o->colors : null), $o->darkTitleColor);
         $theme = $o->colorScheme === ColorScheme::Dark ? $dark : $light;
 
         $W = (float) $o->width;
@@ -208,11 +208,11 @@ final class LineChart
         foreach ($titleLines as $i => $line) {
             $baseline = $y + $titleSize * 0.95 + $i * $titleSize * 1.3;
             $titleSvg .= sprintf(
-                '<text class="t1" x="%s" y="%s" font-size="%s" font-weight="650" fill="%s">%s</text>',
+                '<text class="tt" x="%s" y="%s" font-size="%s" font-weight="650" fill="%s">%s</text>',
                 Svg::n($pad),
                 Svg::n($baseline),
                 Svg::n($titleSize),
-                $theme->textPrimary,
+                $theme->titles,
                 Svg::esc($line),
             );
         }
@@ -351,11 +351,11 @@ final class LineChart
         $yTitleSvg = '';
         if ($yTitleY !== null) {
             $yTitleSvg = sprintf(
-                '<text class="t2" x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                '<text class="tt" x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>',
                 Svg::n($pad),
                 Svg::n($yTitleY),
                 Svg::n($axisSize),
-                $theme->textSecondary,
+                $theme->titles,
                 Svg::esc($this->yTitle),
             );
         }
@@ -388,11 +388,11 @@ final class LineChart
         }
         if ($this->xTitle !== '') {
             $xAxisSvg .= sprintf(
-                '<text class="t2" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                '<text class="tt" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>',
                 Svg::n(($plotLeft + $plotRight) / 2),
                 Svg::n($H - $pad),
                 Svg::n($axisSize),
-                $theme->textSecondary,
+                $theme->titles,
                 Svg::esc($this->xTitle),
             );
         }
@@ -803,7 +803,7 @@ final class LineChart
         $css = sprintf(
             '%1$s .bg{fill:%2$s}%1$s .t1{fill:%3$s}%1$s .t2{fill:%4$s}%1$s .grid{stroke:%5$s}'
             . '%1$s .base,%1$s .grid-strong{stroke:%6$s}%1$s .ring{stroke:%2$s}%1$s .xh{stroke:%4$s}'
-            . '%1$s .tipbox{fill:%2$s;stroke:%7$s}',
+            . '%1$s .tipbox{fill:%2$s;stroke:%7$s}%1$s .tt{fill:%8$s}',
             $sel,
             $t->surface,
             $t->textPrimary,
@@ -811,6 +811,7 @@ final class LineChart
             $t->grid,
             $t->baseline,
             $t->tooltipBorder,
+            $t->titles,
         );
         foreach ($this->series as $s => $_) {
             $css .= sprintf('%1$s .s%2$d{stroke:%3$s}%1$s .f%2$d{fill:%3$s}', $sel, $s, $t->series[$s]);

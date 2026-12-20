@@ -152,6 +152,17 @@ check('non interactive has no hover', !str_contains($svg, 'class="hover"'));
 $svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark)])->render();
 check('dark surface', str_contains($svg, 'fill="#191919"'));
 
+// Title colors.
+$svg = chart()->render();
+check('default title color', substr_count($svg, 'class="tt"') === 3 && substr_count($svg, 'fill="#115583"') === 3);
+$svg = chart(['options' => new LineChartOptions(titleColor: '#ff0000')])->render();
+check('custom title color', substr_count($svg, 'fill="#ff0000"') === 3 && !str_contains($svg, '#115583'));
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark, darkTitleColor: '#abcdef')])->render();
+check('dark title color', substr_count($svg, 'fill="#abcdef"') === 3);
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Auto)])->render();
+check('auto title color switches', str_contains($svg, '.tt{fill:#7cb8e4}'));
+throws('bad title color', fn () => new LineChartOptions(titleColor: 'blue'));
+
 // Many points: labels are thinned, no dots on every point.
 $n = 200;
 $svg = chart(['xLabels' => range(1, $n), 'series' => [range(1, $n), array_reverse(range(1, $n))]])->render();
