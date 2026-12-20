@@ -43,11 +43,15 @@ final readonly class Theme
         public string $baseline,
         public string $tooltipBorder,
         public array $series,
+        public string $titles = '#115583',
     ) {
     }
 
+    public const string LIGHT_TITLES = '#115583';
+    public const string DARK_TITLES = '#7cb8e4';
+
     /** @param list<string>|null $series */
-    public static function light(?array $series = null): self
+    public static function light(?array $series = null, ?string $titles = null): self
     {
         return new self(
             surface: '#ffffff',
@@ -57,11 +61,12 @@ final readonly class Theme
             baseline: '#bdbdbd',
             tooltipBorder: '#dddddd',
             series: $series ?? self::LIGHT_SERIES,
+            titles: $titles ?? self::LIGHT_TITLES,
         );
     }
 
     /** @param list<string>|null $series */
-    public static function dark(?array $series = null): self
+    public static function dark(?array $series = null, ?string $titles = null): self
     {
         return new self(
             surface: '#191919',
@@ -71,6 +76,7 @@ final readonly class Theme
             baseline: '#5a5a5a',
             tooltipBorder: '#3a3a3a',
             series: $series ?? self::DARK_SERIES,
+            titles: $titles ?? self::DARK_TITLES,
         );
     }
 }
