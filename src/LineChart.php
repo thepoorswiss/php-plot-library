@@ -275,6 +275,9 @@ final class LineChart
         }
         if ($o->yMin !== null) {
             $dataMin = $o->yMin;
+            if ($o->yMax === null && $dataMax < $dataMin) {
+                $dataMax = $dataMin; // every value is below the forced minimum
+            }
         }
         if ($o->yMax !== null) {
             $dataMax = $o->yMax;

@@ -61,7 +61,7 @@ new LineChart(..., options: new LineChartOptions(
 | `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). |
 | `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
-| `yMin`, `yMax` | null | Force the Y axis range. |
+| `yMin`, `yMax` | null | Force the Y axis range, for example `yMin: 50` to start the axis at 50 instead of 0. Either one can be set alone, and `yMin` overrides `beginAtZero`. |
 | `smooth` | false | Smooth curves that never overshoot the data. |
 | `area` | false | Light wash under each line. |
 | `showPoints` | null | Dots on every point. null: only with 24 points or fewer. |

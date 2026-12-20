@@ -19,7 +19,7 @@ final readonly class LineChartOptions
      * @param NumberFormat|null $numberFormat How values are written (decimals, separators, CHF prefix, % suffix...).
      * @param (\Closure(float): string)|null $formatter Full control over value text. Overrides $numberFormat everywhere.
      * @param bool $beginAtZero Start the Y axis at 0 when all values are positive (and end at 0 when all are negative).
-     * @param float|null $yMin Force the bottom of the Y axis.
+     * @param float|null $yMin Force the bottom of the Y axis (overrides $beginAtZero). Labeled when a round step reaches it.
      * @param float|null $yMax Force the top of the Y axis.
      * @param bool|null $showPoints Draw a dot on every data point. null: only when there are 24 points or fewer.
      * @param bool $smooth Draw smooth curves (they never overshoot the data).
@@ -65,6 +65,9 @@ final readonly class LineChartOptions
         }
         if ($height < 160 || $height > 10000) {
             throw new \InvalidArgumentException('height must be between 160 and 10000.');
+        }
+        if (($yMin !== null && !is_finite($yMin)) || ($yMax !== null && !is_finite($yMax))) {
+            throw new \InvalidArgumentException('yMin and yMax must be finite numbers.');
         }
         if ($yMin !== null && $yMax !== null && $yMin >= $yMax) {
             throw new \InvalidArgumentException('yMin must be smaller than yMax.');
