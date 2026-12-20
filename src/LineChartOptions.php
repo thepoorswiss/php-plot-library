@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PoorSwiss\Charts;
+
+/**
+ * Optional settings for a line graph. Every setting has a sensible default,
+ * so pass only what you want to change (named arguments).
+ */
+final readonly class LineChartOptions
+{
+    public NumberFormat $numberFormat;
+
+    /**
+     * @param int $width Width of the SVG viewBox in px. The SVG scales to its container.
+     * @param int $height Height of the SVG viewBox in px.
+     * @param ColorScheme $colorScheme Light, Dark, or Auto (follows the visitor's system).
+     * @param NumberFormat|null $numberFormat How values are written (decimals, separators, CHF prefix, % suffix...).
+     * @param (\Closure(float): string)|null $formatter Full control over value text. Overrides $numberFormat everywhere.
+     * @param bool $beginAtZero Start the Y axis at 0 when all values are positive (and end at 0 when all are negative).
+     * @param float|null $yMin Force the bottom of the Y axis.
+     * @param float|null $yMax Force the top of the Y axis.
+     * @param bool|null $showPoints Draw a dot on every data point. null: only when there are 24 points or fewer.
+     * @param bool $smooth Draw smooth curves (they never overshoot the data).
+     * @param bool $area Add a light wash under each line.
+     * @param EndLabels $endLabels What to write at the right end of each line.
+     * @param bool $interactive Add hover tooltips (work when the SVG is inlined in the page or loaded with <object>).
+     * @param list<string>|null $colors Series colors for light mode (hex), in order. Default: built-in palette.
+     * @param list<string>|null $darkColors Series colors for dark mode (hex), in order.
+     * @param string $fontFamily CSS font stack. Use "inherit" to take the page's font when inlined.
+     * @param bool $background Paint the surface color behind the graph (false: transparent).
+     * @param string|null $description Text for screen readers. Default: generated from the data.
+     * @param string|null $id Element id prefix. Default: derived from the data, stable between runs.
+     */
+    public function __construct(
+        public int $width = 800,
+        public int $height = 450,
+        public ColorScheme $colorScheme = ColorScheme::Light,
+        ?NumberFormat $numberFormat = null,
+        public ?\Closure $formatter = null,
+        public bool $beginAtZero = true,
+        public ?float $yMin = null,
+        public ?float $yMax = null,
+        public ?bool $showPoints = null,
+        public bool $smooth = false,
+        public bool $area = false,
+        public EndLabels $endLabels = EndLabels::Value,
+        public bool $interactive = true,
+        public ?array $colors = null,
+        public ?array $darkColors = null,
+        public string $fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+        public bool $background = true,
+        public ?string $description = null,
+        public ?string $id = null,
+    ) {
+        $this->numberFormat = $numberFormat ?? new NumberFormat();
+
+        if ($width < 240 || $width > 10000) {
+            throw new \InvalidArgumentException('width must be between 240 and 10000.');
+        }
+        if ($height < 160 || $height > 10000) {
+            throw new \InvalidArgumentException('height must be between 160 and 10000.');
+        }
+        if ($yMin !== null && $yMax !== null && $yMin >= $yMax) {
+            throw new \InvalidArgumentException('yMin must be smaller than yMax.');
+        }
+        foreach ([$colors, $darkColors] as $list) {
+            foreach ($list ?? [] as $color) {
+                if (!is_string($color) || preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $color) !== 1) {
+                    throw new \InvalidArgumentException('Colors must be hex strings like #257de0.');
+                }
+            }
+        }
+        if ($id !== null && preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $id) !== 1) {
+            throw new \InvalidArgumentException('id must start with a letter and contain only letters, digits, - and _.');
+        }
+        if (preg_match('/[<>{};]/', $fontFamily) === 1) {
+            throw new \InvalidArgumentException('fontFamily contains invalid characters.');
+        }
+    }
+}

@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+// Dependency-free test runner: php tests/run.php
+
+require __DIR__ . '/../autoload.php';
+
+use PoorSwiss\Charts\ColorScheme;
+use PoorSwiss\Charts\EndLabels;
+use PoorSwiss\Charts\Internal\NiceScale;
+use PoorSwiss\Charts\LineChart;
+use PoorSwiss\Charts\LineChartOptions;
+use PoorSwiss\Charts\NumberFormat;
+
+$failures = 0;
+$count = 0;
+
+function check(string $name, bool $ok): void
+{
+    global $failures, $count;
+    $count++;
+    if (!$ok) {
+        $failures++;
+        echo "FAIL: $name\n";
+    }
+}
+
+function throws(string $name, callable $fn, string $class = InvalidArgumentException::class): void
+{
+    try {
+        $fn();
+        check("$name (no exception)", false);
+    } catch (Throwable $e) {
+        check("$name (got " . $e::class . ': ' . $e->getMessage() . ')', $e instanceof $class);
+    }
+}
+
+function chart(array $overrides = []): LineChart
+{
+    $args = array_merge([
+        'title' => 'T',
+        'xTitle' => 'X',
+        'yTitle' => 'Y',
+        'legends' => ['A', 'B'],
+        'xLabels' => [1, 2, 3],
+        'series' => [[1, 2, 3], [3, 2, 1]],
+    ], $overrides);
+
+    return new LineChart(...$args);
+}
+
+function parses(string $svg): bool
+{
+    $prev = libxml_use_internal_errors(true);
+    $doc = new DOMDocument();
+    $ok = $doc->loadXML($svg) && $doc->documentElement?->nodeName === 'svg';
+    libxml_use_internal_errors($prev);
+
+    return $ok;
+}
+
+// ---- NumberFormat
+$f = new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: 'CHF ');
+check('format CHF', $f->format(12345.6) === "CHF 12'346");
+check('format negative', $f->format(-1500) === "-CHF 1'500");
+check('format no -0', $f->format(-0.2) === 'CHF 0');
+check('format percent', (new NumberFormat(decimals: 1, suffix: '%'))->format(3.14159) === '3.1%');
+$c = new NumberFormat(prefix: '$', compactAxis: true);
+check('compact k', $c->formatAxis(250000, 0, 800000) === '$250k');
+check('compact M', $c->formatAxis(1500000, 0, 2000000) === '$1.5M');
+check('compact zero', $c->formatAxis(0, 0, 800000) === '$0');
+check('compact small', $c->formatAxis(500, 0, 900) === '$500');
+throws('bad decimals', fn () => new NumberFormat(decimals: -1));
+
+// ---- NiceScale
+$s = NiceScale::compute(0, 63, 4);
+check('nice 0..63 -> 0..75 by 25', $s->min == 0 && $s->max == 75 && $s->step == 25 && count($s->ticks) === 4);
+$s = NiceScale::compute(-18.1, 26.6, 6);
+check('nice negatives', $s->min == -20 && $s->max == 30 && $s->step == 10);
+check('nice ticks include 0', in_array(0.0, $s->ticks, true));
+$s = NiceScale::compute(0.1, 0.9, 5);
+check('nice decimals', $s->decimals >= 1);
+$s = NiceScale::compute(5, 5, 5);
+check('nice flat line', $s->max > $s->min && $s->min <= 5 && $s->max >= 5);
+$s = NiceScale::compute(0, 0, 5);
+check('nice all zero', $s->max > 0);
+$s = NiceScale::compute(0, 100, 5, false, true);
+check('fixed max kept', $s->max == 100);
+
+// ---- Validation
+throws('legend/series mismatch', fn () => chart(['legends' => ['A']]));
+throws('series length mismatch', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
+throws('non numeric value', fn () => chart(['series' => [[1, 'abc', 3], [1, 2, 3]]]));
+throws('empty x labels', fn () => chart(['xLabels' => [], 'series' => [[], []]]));
+throws('no series', fn () => chart(['legends' => [], 'series' => []]));
+throws('all null', fn () => chart(['series' => [[null, null, null], ['', '', '']]]));
+throws('too many series', fn () => chart(['legends' => range(1, 9), 'series' => array_fill(0, 9, [1, 2, 3])]));
+throws('bad color', fn () => new LineChartOptions(colors: ['red']));
+throws('bad size', fn () => new LineChartOptions(width: 10));
+throws('bad id', fn () => new LineChartOptions(id: '1"><script>'));
+throws('yMin >= yMax', fn () => new LineChartOptions(yMin: 5, yMax: 5));
+throws('NaN', fn () => chart(['series' => [[1, NAN, 3], [1, 2, 3]]]));
+
+// ---- Rendering
+$svg = chart()->render();
+check('valid xml', parses($svg));
+check('has 2 lines', substr_count($svg, 'class="s0" d="M') === 1 && substr_count($svg, 'class="s1" d="M') === 1);
+check('deterministic', $svg === chart()->render());
+check('no php notices in output', !str_contains($svg, 'Warning') && !str_contains($svg, 'Deprecated'));
+
+$svg = chart(['title' => '<script>alert(1)</script> & "x"', 'legends' => ['<b>', "O'Neil"]])->render();
+check('escaped title', !str_contains($svg, '<script>') && str_contains($svg, '&lt;script&gt;'));
+check('escaped xml valid', parses($svg));
+
+$svg = chart(['series' => [['1', ' 2 ', '3.5'], ['', '2', null]]])->render();
+check('numeric strings + gaps parse', parses($svg));
+
+// Gap: series with a null in the middle is drawn as two pieces.
+$svg = chart(['xLabels' => [1, 2, 3, 4, 5], 'series' => [[1, 2, null, 4, 5], [1, 1, 1, 1, 1]]])->render();
+preg_match('/class="s0" d="([^"]+)"/', $svg, $m);
+check('gap breaks line', substr_count($m[1], 'M') === 2);
+
+// Single point, single series.
+$svg = chart(['legends' => ['Only'], 'xLabels' => ['2024'], 'series' => [[42]]])->render();
+check('single point renders', parses($svg) && str_contains($svg, '<circle'));
+check('single series has no legend swatch', !str_contains($svg, 'stroke-width="3" stroke-linecap="round"/><text class="t1"'));
+
+// Negative only + all options.
+$opts = new LineChartOptions(
+    width: 360,
+    height: 240,
+    colorScheme: ColorScheme::Auto,
+    smooth: true,
+    area: true,
+    endLabels: EndLabels::NameAndValue,
+    showPoints: true,
+    formatter: fn (float $v): string => number_format($v, 2) . ' pts',
+    background: false,
+    id: 'my-chart',
+);
+$svg = chart(['series' => [[-1, -5, -3], [-2, -2, -8]], 'options' => $opts])->render();
+check('all options valid', parses($svg));
+check('auto dark css', str_contains($svg, 'prefers-color-scheme: dark'));
+check('custom id', str_contains($svg, 'id="my-chart"'));
+check('formatter used', str_contains($svg, ' pts'));
+check('no background', !str_contains($svg, 'class="bg"'));
+
+$svg = chart(['options' => new LineChartOptions(interactive: false)])->render();
+check('non interactive has no hover', !str_contains($svg, 'class="hover"'));
+
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark)])->render();
+check('dark surface', str_contains($svg, 'fill="#191919"'));
+
+// Many points: labels are thinned, no dots on every point.
+$n = 200;
+$svg = chart(['xLabels' => range(1, $n), 'series' => [range(1, $n), array_reverse(range(1, $n))]])->render();
+preg_match_all('/<text class="t2" x="[^"]+" y="[^"]+" text-anchor="middle" font-size="12"/', $svg, $mm);
+check('x labels thinned', count($mm[0]) <= 25);
+check('no point dots for long series', substr_count($svg, 'r="4"') <= 2);
+
+// Long title wraps.
+$svg = chart(['title' => str_repeat('Very long title words ', 12)])->render();
+check('long title wraps', substr_count($svg, 'font-weight="650" fill') >= 2);
+
+// Too short for its content.
+throws('too short', fn () => chart([
+    'legends' => range(1, 8),
+    'series' => array_fill(0, 8, [1, 2, 3]),
+    'title' => str_repeat('Long title ', 20),
+    'options' => new LineChartOptions(width: 240, height: 160),
+])->render());
+
+// ---- save()
+$dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
+$path = "$dir/out.svg";
+chart()->save($path);
+check('save creates folders and file', is_file($path) && parses((string) file_get_contents($path)));
+check('save leaves no temp file', count(glob("$dir/.chart-*") ?: []) === 0);
+chart()->save($path); // overwrite
+check('save overwrites', is_file($path));
+throws('save to unwritable path', fn () => chart()->save('/proc/nope/x.svg'), RuntimeException::class);
+
+echo $failures === 0 ? "OK ($count checks)\n" : "$failures of $count checks failed\n";
+exit($failures === 0 ? 0 : 1);
