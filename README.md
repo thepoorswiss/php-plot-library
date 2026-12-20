@@ -73,6 +73,8 @@ new LineChart(..., options: new LineChartOptions(
 | `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
 | `background` | true | false for a transparent background. |
 | `description` | generated | Screen reader text. By default it describes each series' start and end values. |
+| `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in the bottom right corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
+| `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
 | `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
 
 ## Showing it in WordPress

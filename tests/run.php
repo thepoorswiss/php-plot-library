@@ -196,6 +196,24 @@ throws('too short', fn () => chart([
     'options' => new LineChartOptions(width: 240, height: 160),
 ])->render());
 
+// ---- Watermark
+$svg = chart()->render();
+check('logo watermark by default', parses($svg) && substr_count($svg, 'class="wm"') === 1 && str_contains($svg, 'href="data:image/svg+xml;base64,'));
+$svg = chart(['options' => new LineChartOptions(watermark: null)])->render();
+check('watermark can be turned off', !str_contains($svg, 'class="wm"'));
+$svg = chart(['options' => new LineChartOptions(watermarkOpacity: 0.0)])->render();
+check('zero opacity draws no watermark', !str_contains($svg, 'class="wm"'));
+$svg = chart(['options' => new LineChartOptions(watermarkOpacity: 0.5)])->render();
+check('watermark opacity', str_contains($svg, 'opacity="0.5" href="data:'));
+$png = sys_get_temp_dir() . '/wm-' . bin2hex(random_bytes(4)) . '.png';
+file_put_contents($png, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+$svg = chart(['options' => new LineChartOptions(watermark: $png)])->render();
+check('custom png watermark', str_contains($svg, 'href="data:image/png;base64,'));
+@unlink($png);
+throws('missing watermark file', fn () => new LineChartOptions(watermark: '/nope/logo.svg'));
+throws('watermark opacity out of range', fn () => new LineChartOptions(watermarkOpacity: 1.5));
+throws('watermark of unknown type', fn () => chart(['options' => new LineChartOptions(watermark: __FILE__)])->render());
+
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
 $path = "$dir/out.svg";

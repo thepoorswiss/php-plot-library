@@ -10,6 +10,9 @@ namespace PoorSwiss\Charts;
  */
 final readonly class LineChartOptions
 {
+    /** The Poor Swiss logo, shipped with the library. */
+    public const string DEFAULT_WATERMARK = __DIR__ . '/../assets/logo.svg';
+
     public NumberFormat $numberFormat;
 
     /**
@@ -34,6 +37,9 @@ final readonly class LineChartOptions
      * @param bool $background Paint the surface color behind the graph (false: transparent).
      * @param string|null $description Text for screen readers. Default: generated from the data.
      * @param string|null $id Element id prefix. Default: derived from the data, stable between runs.
+     * @param string|null $watermark Path to an SVG, PNG, JPEG or WebP image drawn faintly in the bottom right
+     *                               corner of the plot. Default: The Poor Swiss logo. null: no watermark.
+     * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
      */
     public function __construct(
         public int $width = 800,
@@ -57,6 +63,8 @@ final readonly class LineChartOptions
         public bool $background = true,
         public ?string $description = null,
         public ?string $id = null,
+        public ?string $watermark = self::DEFAULT_WATERMARK,
+        public float $watermarkOpacity = 0.18,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -81,6 +89,12 @@ final readonly class LineChartOptions
         }
         if ($id !== null && preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $id) !== 1) {
             throw new \InvalidArgumentException('id must start with a letter and contain only letters, digits, - and _.');
+        }
+        if ($watermark !== null && !is_readable($watermark)) {
+            throw new \InvalidArgumentException(sprintf('Cannot read the watermark "%s".', $watermark));
+        }
+        if ($watermarkOpacity < 0 || $watermarkOpacity > 1) {
+            throw new \InvalidArgumentException('watermarkOpacity must be between 0 and 1.');
         }
         if (preg_match('/[<>{};]/', $fontFamily) === 1) {
             throw new \InvalidArgumentException('fontFamily contains invalid characters.');
