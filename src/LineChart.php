@@ -526,6 +526,7 @@ final class LineChart
         }
         $out[] = $titleSvg . $legendSvg . $yTitleSvg;
         $out[] = '<g>' . $gridSvg . '</g>';
+        $out[] = $this->watermark($plotLeft, $plotRight, $plotTop, $plotBottom);
         $out[] = '<g>' . $xAxisSvg . '</g>';
         $out[] = $seriesSvg;
         $out[] = '<g>' . $pointsSvg . '</g>';
@@ -781,6 +782,49 @@ final class LineChart
         );
 
         return $filter . $svg;
+    }
+
+    /**
+     * The watermark image, embedded as a data URI so it also shows when the SVG
+     * is loaded with <img> (which blocks external files), and so its own ids and
+     * styles can never clash with the graph's. Sits in the bottom right corner
+     * of the plot, behind the lines.
+     */
+    private function watermark(float $left, float $right, float $top, float $bottom): string
+    {
+        $path = $this->options->watermark;
+        if ($path === null || $this->options->watermarkOpacity <= 0.0) {
+            return '';
+        }
+
+        $bytes = @file_get_contents($path);
+        if ($bytes === false || $bytes === '') {
+            throw new \RuntimeException(sprintf('Cannot read the watermark "%s".', $path));
+        }
+        $mime = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
+            'svg' => 'image/svg+xml',
+            'png' => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => throw new \InvalidArgumentException('The watermark must be an .svg, .png, .jpg or .webp file.'),
+        };
+
+        // The box scales with the plot; the image keeps its proportions inside
+        // it and hugs the bottom right corner.
+        $inset = 8.0;
+        $height = max(14.0, min(40.0, ($bottom - $top) * 0.12));
+        $width = min(($right - $left) * 0.35, $height * 10);
+
+        return sprintf(
+            '<image class="wm" x="%s" y="%s" width="%s" height="%s" preserveAspectRatio="xMaxYMax meet" opacity="%s" href="data:%s;base64,%s" aria-hidden="true"/>',
+            Svg::n($right - $inset - $width),
+            Svg::n($bottom - $inset - $height),
+            Svg::n($width),
+            Svg::n($height),
+            Svg::n($this->options->watermarkOpacity),
+            $mime,
+            base64_encode($bytes),
+        );
     }
 
     private function css(string $id, Theme $light, Theme $dark): string
