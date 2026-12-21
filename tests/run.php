@@ -186,8 +186,8 @@ throws('bad title color', fn () => new LineChartOptions(titleColor: 'blue'));
 // Many points: labels are thinned, no dots on every point.
 $n = 200;
 $svg = chart(['xLabels' => range(1, $n), 'series' => [range(1, $n), array_reverse(range(1, $n))]])->render();
-preg_match_all('/<text class="t2" x="[^"]+" y="[^"]+" text-anchor="middle" font-size="12"/', $svg, $mm);
-check('x labels thinned', count($mm[0]) <= 25);
+preg_match_all('/<text class="t2" x="[^"]+" y="[^"]+" text-anchor="middle" font-size="14"/', $svg, $mm);
+check('x labels thinned', count($mm[0]) >= 2 && count($mm[0]) <= 25);
 check('no point dots for long series', substr_count($svg, 'r="4"') <= 2);
 
 // Long title wraps.

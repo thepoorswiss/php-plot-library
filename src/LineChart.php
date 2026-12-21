@@ -192,9 +192,9 @@ final class LineChart
         $H = (float) $o->height;
         $compact = $W < 520;
         $pad = $compact ? 12.0 : 20.0;
-        $titleSize = $compact ? 16.0 : 19.0;
-        $legendSize = 13.0;
-        $axisSize = 12.0;
+        $titleSize = $compact ? 18.0 : 21.0;
+        $legendSize = 15.0;
+        $axisSize = 14.0;
         $n = count($this->xLabels);
         $seriesCount = count($this->series);
         $id = $o->id ?? $this->defaultId();
@@ -222,7 +222,7 @@ final class LineChart
 
         $legendSvg = '';
         if ($seriesCount >= 2) {
-            $rowHeight = 20.0;
+            $rowHeight = 22.0;
             $x = $pad;
             $rowY = $y + 10;
             foreach ($this->legends as $s => $legend) {
@@ -293,7 +293,7 @@ final class LineChart
         $lastXLabelHalf = TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2;
 
         // The Y title is drawn rotated, reading bottom to top, in a column left of the tick labels.
-        $yTitleReserve = $this->yTitle !== '' ? $axisSize + 8 : 0.0;
+        $yTitleReserve = $this->yTitle !== '' ? $axisSize + 12 : 0.0;
         $plotLeft = $pad + $yTitleReserve + max($yLabelWidth + 10, $firstXLabelHalf - 4);
 
         $endLabels = $this->endLabelTexts();
@@ -470,7 +470,7 @@ final class LineChart
                     $endSvg .= $this->dot($s, $p[0], $p[1], self::POINT_RADIUS, $theme);
                 }
             }
-            $items = $this->spreadLabels($items, 15.0, $plotTop, $plotBottom);
+            $items = $this->spreadLabels($items, 17.0, $plotTop, $plotBottom);
             foreach ($items as $item) {
                 $labelX = $plotRight + 12;
                 if (abs($item['y'] - $item['lineY']) > 1.5) {
@@ -670,10 +670,10 @@ final class LineChart
         string $id,
     ): string {
         $n = count($this->xLabels);
-        $size = 12.0;
-        $rowHeight = 19.0;
+        $size = 14.0;
+        $rowHeight = 21.0;
         $padX = 10.0;
-        $headerHeight = 22.0;
+        $headerHeight = 25.0;
 
         $nameWidth = 0.0;
         foreach ($this->legends as $legend) {
@@ -740,13 +740,13 @@ final class LineChart
             $svg .= sprintf(
                 '<text class="t1" x="%s" y="%s" font-size="%s" font-weight="650" fill="%s">%s</text>',
                 Svg::n($tipX + $padX),
-                Svg::n($tipY + 17),
+                Svg::n($tipY + 19),
                 Svg::n($size),
                 $theme->textPrimary,
                 Svg::esc($header),
             );
             foreach ($rows as $r => [$s, $text]) {
-                $ry = $tipY + $headerHeight + $r * $rowHeight + 9;
+                $ry = $tipY + $headerHeight + $r * $rowHeight + 10;
                 $svg .= sprintf(
                     '<line class="s%1$d" x1="%2$s" y1="%3$s" x2="%4$s" y2="%3$s" stroke="%5$s" stroke-width="3" stroke-linecap="round"/>',
                     $s,
