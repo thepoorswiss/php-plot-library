@@ -7,6 +7,7 @@ namespace PoorSwiss\Charts;
 use PoorSwiss\Charts\Internal\NiceScale;
 use PoorSwiss\Charts\Internal\Svg;
 use PoorSwiss\Charts\Internal\TextMetrics;
+use PoorSwiss\Charts\Internal\TimeScale;
 
 /**
  * A line graph rendered as a standalone SVG.
@@ -25,6 +26,8 @@ final class LineChart
 {
     private const float LINE_WIDTH = 2.0;
     private const float POINT_RADIUS = 4.0;
+    /** On a time axis, points closer than this (px) share one tooltip. */
+    private const float MIN_TOOLTIP_SPACING = 2.0;
 
     /** @var list<string> */
     private readonly array $legends;
@@ -32,6 +35,9 @@ final class LineChart
     private readonly array $xLabels;
     /** @var list<list<float|null>> */
     private readonly array $series;
+    /** @var list<int> Empty without a time axis. */
+    private readonly array $timestamps;
+    private readonly ?TimeScale $timeScale;
     private readonly LineChartOptions $options;
 
     /**
@@ -40,6 +46,7 @@ final class LineChart
      * @param string $yTitle Title of the vertical axis (empty string for none).
      * @param list<string> $legends One name per series.
      * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
+     *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
      *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
      */
@@ -145,8 +152,35 @@ final class LineChart
         }
 
         $this->legends = array_map(static fn ($l): string => (string) $l, $legends);
-        $this->xLabels = array_map(static fn ($l): string => (string) $l, $xLabels);
-        $this->series = $clean;
+
+        if ($this->options->timeAxis === null) {
+            $this->timestamps = [];
+            $this->timeScale = null;
+            $this->xLabels = array_map(static fn ($l): string => (string) $l, $xLabels);
+            $this->series = $clean;
+
+            return;
+        }
+
+        $timestamps = [];
+        foreach ($xLabels as $i => $label) {
+            $timestamps[] = TimeScale::parse($label, $i);
+        }
+        asort($timestamps);
+        $order = array_keys($timestamps);
+        $timestamps = array_values($timestamps);
+        for ($i = 1, $n = count($timestamps); $i < $n; $i++) {
+            if ($timestamps[$i] === $timestamps[$i - 1]) {
+                throw new \InvalidArgumentException(sprintf('Timestamp %d is used by more than one point.', $timestamps[$i]));
+            }
+        }
+        $this->timestamps = $timestamps;
+        $this->timeScale = new TimeScale($this->options->timeAxis, $timestamps);
+        $this->xLabels = array_map($this->timeScale->format(...), $timestamps);
+        $this->series = array_map(
+            static fn (array $row): array => array_map(static fn (int $i): ?float => $row[$i], $order),
+            $clean,
+        );
     }
 
     /**
@@ -289,8 +323,9 @@ final class LineChart
         foreach ($tickLabels as $label) {
             $yLabelWidth = max($yLabelWidth, TextMetrics::width($label, $axisSize));
         }
-        $firstXLabelHalf = TextMetrics::width($this->xLabels[0], $axisSize) / 2;
-        $lastXLabelHalf = TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2;
+        // Time axis labels are rarely right under the first and last points: see below.
+        $firstXLabelHalf = $this->timeScale === null ? TextMetrics::width($this->xLabels[0], $axisSize) / 2 : 0.0;
+        $lastXLabelHalf = $this->timeScale === null ? TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2 : 0.0;
 
         // The Y title is drawn rotated, reading bottom to top, in a column left of the tick labels.
         $yTitleReserve = $this->yTitle !== '' ? $axisSize + 12 : 0.0;
@@ -308,9 +343,35 @@ final class LineChart
             $rightReserve = 0.0;
         }
         $plotRight = $W - $pad - max($rightReserve, $lastXLabelHalf - 4, 6);
+
+        $timeTicks = [];
+        if ($this->timeScale !== null) {
+            // Narrow the plot until the outer labels fit. That can change which dates are
+            // labeled, hence the loop; it settles in one or two rounds.
+            for ($round = 0; $round < 4; $round++) {
+                $timeTicks = $this->timeScale->ticks($plotRight - $plotLeft, $axisSize);
+                $overLeft = 0.0;
+                $overRight = 0.0;
+                foreach ($timeTicks as $tick) {
+                    $x = $plotLeft + $tick['position'] * ($plotRight - $plotLeft);
+                    $half = TextMetrics::width($tick['label'], $axisSize) / 2;
+                    $overLeft = max($overLeft, $pad + $yTitleReserve - 4 - ($x - $half));
+                    $overRight = max($overRight, $x + $half - ($W - $pad + 4));
+                }
+                if ($overLeft < 0.5 && $overRight < 0.5) {
+                    break;
+                }
+                $plotLeft += $overLeft;
+                $plotRight -= $overRight;
+            }
+        }
         $plotWidth = $plotRight - $plotLeft;
 
-        $xAt = static fn (int $i): float => $n === 1 ? ($plotLeft + $plotRight) / 2 : $plotLeft + $i * $plotWidth / ($n - 1);
+        $xAt = match (true) {
+            $n === 1 => static fn (int $i): float => ($plotLeft + $plotRight) / 2,
+            $this->timeScale !== null => fn (int $i): float => $plotLeft + $this->timeScale->position($this->timestamps[$i]) * $plotWidth,
+            default => static fn (int $i): float => $plotLeft + $i * $plotWidth / ($n - 1),
+        };
         $yAt = static fn (float $v): float => $plotBottom - ($v - $scale->min) / ($scale->max - $scale->min) * $plotHeight;
 
         // ---------- Grid and Y axis ----------
@@ -363,28 +424,48 @@ final class LineChart
 
         // ---------- X axis ----------
         $xLabelBaseline = $plotBottom + 10 + $axisSize * 0.8;
-        $maxLabelWidth = 0.0;
-        foreach ($this->xLabels as $label) {
-            $maxLabelWidth = max($maxLabelWidth, TextMetrics::width($label, $axisSize));
-        }
-        $slot = $n > 1 ? $plotWidth / ($n - 1) : $plotWidth;
-        $every = $n > 1 ? max(1, (int) ceil(($maxLabelWidth + 14) / $slot)) : 1;
-        // Prefer round steps (1, 2, 5, 10, ...) so labels land on readable values.
-        foreach ([1, 2, 3, 4, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000] as $nice) {
-            if ($nice >= $every) {
-                $every = $nice;
-                break;
+        /** @var list<array{0: float, 1: string}> $xAxisLabels */
+        $xAxisLabels = [];
+        $xAxisSvg = '';
+        if ($this->timeScale !== null) {
+            foreach ($timeTicks as $tick) {
+                $x = $plotLeft + $tick['position'] * $plotWidth;
+                $xAxisLabels[] = [$x, $tick['label']];
+                // Labels sit on round dates, not on points: a mark shows the exact spot.
+                $xAxisSvg .= sprintf(
+                    '<line class="base" x1="%1$s" y1="%2$s" x2="%1$s" y2="%3$s" stroke="%4$s" stroke-width="1" shape-rendering="crispEdges"/>',
+                    Svg::n($x),
+                    Svg::n($plotBottom),
+                    Svg::n($plotBottom + 5),
+                    $theme->baseline,
+                );
+            }
+        } else {
+            $maxLabelWidth = 0.0;
+            foreach ($this->xLabels as $label) {
+                $maxLabelWidth = max($maxLabelWidth, TextMetrics::width($label, $axisSize));
+            }
+            $slot = $n > 1 ? $plotWidth / ($n - 1) : $plotWidth;
+            $every = $n > 1 ? max(1, (int) ceil(($maxLabelWidth + 14) / $slot)) : 1;
+            // Prefer round steps (1, 2, 5, 10, ...) so labels land on readable values.
+            foreach ([1, 2, 3, 4, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000] as $nice) {
+                if ($nice >= $every) {
+                    $every = $nice;
+                    break;
+                }
+            }
+            for ($i = 0; $i < $n; $i += $every) {
+                $xAxisLabels[] = [$xAt($i), $this->xLabels[$i]];
             }
         }
-        $xAxisSvg = '';
-        for ($i = 0; $i < $n; $i += $every) {
+        foreach ($xAxisLabels as [$x, $label]) {
             $xAxisSvg .= sprintf(
                 '<text class="t2" x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>',
-                Svg::n($xAt($i)),
+                Svg::n($x),
                 Svg::n($xLabelBaseline),
                 Svg::n($axisSize),
                 $theme->textSecondary,
-                Svg::esc($this->xLabels[$i]),
+                Svg::esc($label),
             );
         }
         if ($this->xTitle !== '') {
@@ -669,7 +750,6 @@ final class LineChart
         Theme $theme,
         string $id,
     ): string {
-        $n = count($this->xLabels);
         $size = 14.0;
         $rowHeight = 21.0;
         $padX = 10.0;
@@ -680,12 +760,17 @@ final class LineChart
             $nameWidth = max($nameWidth, TextMetrics::width($legend, $size));
         }
 
+        $shown = $this->tooltipPoints($xAt);
+        $shownCount = count($shown);
+
         $svg = '<g class="hover">';
-        for ($i = 0; $i < $n; $i++) {
+        foreach ($shown as $k => $i) {
             $x = $xAt($i);
-            $half = $n > 1 ? ($plotRight - $plotLeft) / ($n - 1) / 2 : ($plotRight - $plotLeft) / 2;
-            $bandLeft = max($plotLeft - 8, $x - $half);
-            $bandRight = min($plotRight + 8, $x + $half);
+            // Each column reaches halfway to its neighbours; the outer two are symmetric.
+            $before = $k > 0 ? $x - $xAt($shown[$k - 1]) : null;
+            $after = $k < $shownCount - 1 ? $xAt($shown[$k + 1]) - $x : null;
+            $bandLeft = max($plotLeft - 8, $x - ($before ?? $after ?? $plotRight - $plotLeft) / 2);
+            $bandRight = min($plotRight + 8, $x + ($after ?? $before ?? $plotRight - $plotLeft) / 2);
 
             $rows = [];
             $valueWidth = 0.0;
@@ -786,6 +871,36 @@ final class LineChart
     }
 
     /**
+     * Indexes of the points that get a tooltip. On a time axis, points can be far
+     * closer than a mouse can tell apart (a century of daily values): leaving some
+     * out keeps the file small. The line itself still goes through every point.
+     *
+     * @param \Closure(int): float $xAt
+     * @return list<int>
+     */
+    private function tooltipPoints(\Closure $xAt): array
+    {
+        $n = count($this->xLabels);
+        if ($this->timeScale === null || $n < 3) {
+            return range(0, $n - 1);
+        }
+
+        $end = $xAt($n - 1);
+        $shown = [0];
+        $previous = $xAt(0);
+        for ($i = 1; $i < $n - 1; $i++) {
+            $x = $xAt($i);
+            if ($x - $previous >= self::MIN_TOOLTIP_SPACING && $end - $x >= self::MIN_TOOLTIP_SPACING) {
+                $shown[] = $i;
+                $previous = $x;
+            }
+        }
+        $shown[] = $n - 1;
+
+        return $shown;
+    }
+
+    /**
      * The watermark image, embedded as a data URI so it also shows when the SVG
      * is loaded with <img> (which blocks external files), and so its own ids and
      * styles can never clash with the graph's. Sits in the bottom right corner
@@ -867,7 +982,12 @@ final class LineChart
 
     private function defaultId(): string
     {
-        return 'lc-' . hash('crc32b', serialize([$this->title, $this->legends, $this->xLabels, $this->series]));
+        $data = [$this->title, $this->legends, $this->xLabels, $this->series];
+        if ($this->timestamps !== []) {
+            $data[] = $this->timestamps;
+        }
+
+        return 'lc-' . hash('crc32b', serialize($data));
     }
 
     private function defaultDescription(): string

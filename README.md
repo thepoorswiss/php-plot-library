@@ -42,6 +42,39 @@ Rules:
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
 
+## Time axis
+
+If your x values are dates, pass them as Unix timestamps in seconds and set `timeAxis`:
+
+```php
+use PoorSwiss\Charts\{LineChart, LineChartOptions, TimeAxis};
+
+$chart = new LineChart(
+    title:   'Share price',
+    xTitle:  'Date',
+    yTitle:  'Price',
+    legends: ['Price'],
+    xLabels: [1709251200, 1709510400, 1709596800], // 1, 4 and 5 March 2024
+    series:  [[100.25, 101.70, 101.64]],
+    options: new LineChartOptions(timeAxis: new TimeAxis(timeZone: 'Europe/Zurich')),
+);
+```
+
+![Time axis over a month](examples/previews/time-axis-month.png)
+
+- Each point is placed at its real date, so uneven gaps show as they are.
+- Labels go on round dates and adapt to the range, from times within a day to centuries. Dates before 1970 (negative timestamps) work.
+- Points can be in any order; they are sorted by date along with their values. Using the same timestamp twice throws.
+- When points are less than 2 px apart, some get no tooltip, to keep the file small. The line still goes through every point.
+
+| `TimeAxis` setting | Default | What it does |
+|---|---|---|
+| `timeZone` | PHP's default | Time zone the dates are written in, such as `'Europe/Zurich'`. WordPress sets PHP's default to UTC, so set this if your timestamps are midnight in local time. |
+| `tooltipFormat` | `j M Y` | [PHP date format](https://www.php.net/manual/en/datetime.format.php) in tooltips, for example `'d.m.Y'`. By default, the time is added when several points fall on the same day. |
+| `axisFormat` | automatic | PHP date format of the labels under the axis. |
+
+![Time axis over a century](examples/previews/time-axis-century.png)
+
 ## Options
 
 Pass a `LineChartOptions` with only what you want to change:
@@ -75,6 +108,7 @@ new LineChart(..., options: new LineChartOptions(
 | `description` | generated | Screen reader text. By default it describes each series' start and end values. |
 | `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in the bottom right corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
 | `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
+| `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
 | `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
 
 ## Showing it in WordPress
@@ -86,6 +120,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 53 checks, no PHPUnit needed
-php examples/demo.php    # writes 4 sample graphs to examples/output/
+php tests/run.php        # 95 checks, no PHPUnit needed
+php examples/demo.php    # writes 6 sample graphs to examples/output/
 ```
