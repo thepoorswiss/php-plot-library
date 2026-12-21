@@ -40,6 +40,8 @@ final readonly class LineChartOptions
      * @param string|null $watermark Path to an SVG, PNG, JPEG or WebP image drawn faintly in the bottom right
      *                               corner of the plot. Default: The Poor Swiss logo. null: no watermark.
      * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
+     * @param TimeAxis|null $timeAxis Treat xLabels as Unix timestamps in seconds and place each point at its date.
+     *                                null: xLabels are plain labels, drawn at equal distances.
      */
     public function __construct(
         public int $width = 1024,
@@ -65,6 +67,7 @@ final readonly class LineChartOptions
         public ?string $id = null,
         public ?string $watermark = self::DEFAULT_WATERMARK,
         public float $watermarkOpacity = 0.18,
+        public ?TimeAxis $timeAxis = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 

@@ -9,6 +9,7 @@ use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
+use PoorSwiss\Charts\TimeAxis;
 
 $out = __DIR__ . '/output';
 $chf = new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: 'CHF ');
@@ -82,5 +83,51 @@ foreach ($years as $i => $y) {
     series: [[48, 52, 50, 55, 61, 58, 40, 45, 57, 60, 59, 63]],
     options: new LineChartOptions(width: 400, height: 280, numberFormat: new NumberFormat(suffix: '%')),
 ))->save("$out/savings-rate.svg");
+
+// 5. Time axis over a month: daily values, with no data on weekends.
+$zone = new DateTimeZone('Europe/Zurich');
+$times = $prices = [];
+$price = 100.0;
+for ($d = new DateTimeImmutable('2024-03-01', $zone); $d->format('Y-m') === '2024-03'; $d = $d->modify('+1 day')) {
+    if ((int) $d->format('N') <= 5) {
+        $i = count($times);
+        $price += sin($i * 1.7) * 1.2 + 0.25;
+        $times[] = $d->getTimestamp();
+        $prices[] = round($price, 2);
+    }
+}
+(new LineChart(
+    title: 'Share price in March 2024',
+    xTitle: 'Date',
+    yTitle: 'Price',
+    legends: ['Price'],
+    xLabels: $times,
+    series: [$prices],
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 2, prefix: 'CHF '),
+        beginAtZero: false,
+        timeAxis: new TimeAxis(timeZone: $zone),
+    ),
+))->save("$out/time-month.svg");
+
+// 6. Time axis over a century: monthly values, with timestamps before 1970.
+$times = $stocks = $inflation = [];
+for ($d = new DateTimeImmutable('1924-01-01', $zone), $i = 0; $d->format('Y') < 2025; $d = $d->modify('+1 month'), $i++) {
+    $times[] = $d->getTimestamp();
+    $stocks[] = round(100 * 1.0035 ** $i * (1 + 0.18 * sin($i / 23) + 0.06 * sin($i / 5)), 2);
+    $inflation[] = round(100 * 1.0018 ** $i, 2);
+}
+(new LineChart(
+    title: 'A century of growth (made-up data)',
+    xTitle: 'Year',
+    yTitle: 'Value of CHF 100',
+    legends: ['Stocks', 'Inflation'],
+    xLabels: $times,
+    series: [$stocks, $inflation],
+    options: new LineChartOptions(
+        numberFormat: $chf,
+        timeAxis: new TimeAxis(tooltipFormat: 'M Y', timeZone: $zone),
+    ),
+))->save("$out/time-century.svg");
 
 echo "Wrote graphs to $out\n";

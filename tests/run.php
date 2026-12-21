@@ -9,9 +9,11 @@ require __DIR__ . '/../autoload.php';
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\Internal\NiceScale;
+use PoorSwiss\Charts\Internal\TextMetrics;
 use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
+use PoorSwiss\Charts\TimeAxis;
 
 $failures = 0;
 $count = 0;
@@ -219,6 +221,109 @@ check('custom png watermark', str_contains($svg, 'href="data:image/png;base64,')
 throws('missing watermark file', fn () => new LineChartOptions(watermark: '/nope/logo.svg'));
 throws('watermark opacity out of range', fn () => new LineChartOptions(watermarkOpacity: 1.5));
 throws('watermark of unknown type', fn () => chart(['options' => new LineChartOptions(watermark: __FILE__)])->render());
+
+// ---- Time axis
+/** @param list<int|string> $timestamps */
+function timeChart(array $timestamps, ?TimeAxis $axis = null, array $options = []): string
+{
+    return chart([
+        'legends' => ['A'],
+        'xLabels' => $timestamps,
+        'series' => [range(1, count($timestamps))],
+        'options' => new LineChartOptions(...$options, timeAxis: $axis ?? new TimeAxis(timeZone: 'UTC')),
+    ])->render();
+}
+
+/** @return list<string> Labels under the X axis. */
+function axisLabels(string $svg): array
+{
+    preg_match_all('/<text class="t2"[^>]*text-anchor="middle"[^>]*>([^<]*)</', $svg, $m);
+
+    return $m[1];
+}
+
+/** @return list<string> Tooltip dates. */
+function tooltipDates(string $svg): array
+{
+    preg_match_all('/<text class="t1"[^>]*font-weight="650"[^>]*>([^<]*)</', $svg, $m);
+
+    return $m[1];
+}
+
+/** @return list<int> One timestamp per step, from $from to $to included. */
+function dates(string $from, string $to, string $step, string $zone = 'UTC'): array
+{
+    $dates = [];
+    $end = new DateTimeImmutable($to, new DateTimeZone($zone));
+    for ($d = new DateTimeImmutable($from, new DateTimeZone($zone)); $d <= $end; $d = $d->modify($step)) {
+        $dates[] = $d->getTimestamp();
+    }
+
+    return $dates;
+}
+
+$svg = timeChart(dates('2024-03-01', '2024-03-31', '+1 day'));
+check('days over a month', parses($svg) && axisLabels($svg) === ['1 Mar 2024', '5 Mar', '10 Mar', '15 Mar', '20 Mar', '25 Mar']);
+check('tooltip has the full date', tooltipDates($svg)[1] === '2 Mar 2024');
+$labels = axisLabels(timeChart(dates('2023-10-01', '2024-06-01', '+1 month')));
+check('months, year where it changes', $labels === ['Oct 2023', 'Nov', 'Dec', 'Jan 2024', 'Feb', 'Mar', 'Apr', 'May', 'Jun']);
+$labels = axisLabels(timeChart(dates('1924-01-01', '2024-01-01', '+1 year')));
+check('a century, before 1970', $labels === array_map(strval(...), range(1930, 2020, 10)));
+$svg = timeChart(dates('1924-01-01', '2024-01-01', '+1 day'));
+preg_match('/class="s0" d="([^"]+)"/', $svg, $m);
+check('a century of days: every point drawn', preg_match_all('/[ML]/', $m[1]) === count(dates('1924-01-01', '2024-01-01', '+1 day')));
+$tips = tooltipDates($svg);
+check('a century of days: tooltips thinned', count($tips) > 300 && count($tips) < 600 && $tips[0] === '1 Jan 1924' && end($tips) === '1 Jan 2024');
+$svg = timeChart(dates('2024-03-05 08:00', '2024-03-05 18:00', '+1 hour'));
+check('times within a day', axisLabels($svg)[0] === '5 Mar 08:00' && axisLabels($svg)[1] === '09:00' && tooltipDates($svg)[0] === '5 Mar 2024 08:00');
+
+// Points sit at their real dates: 10 days out of 40 is a quarter of the way.
+$day = 86400;
+preg_match('/class="s0" d="M([\d.]+) [\d.]+L([\d.]+) [\d.]+L([\d.]+) /', timeChart([0, 10 * $day, 40 * $day]), $m);
+check('uneven gaps', abs(($m[2] - $m[1]) / ($m[3] - $m[1]) - 0.25) < 0.001);
+
+$svg = chart(['xLabels' => ['200000', 0, -200000], 'options' => new LineChartOptions(timeAxis: new TimeAxis(timeZone: 'UTC'))])->render();
+$sorted = chart(['xLabels' => [-200000, 0, 200000], 'series' => [[3, 2, 1], [1, 2, 3]], 'options' => new LineChartOptions(timeAxis: new TimeAxis(timeZone: 'UTC'))])->render();
+check('unsorted numeric strings are sorted with their values', $svg === $sorted);
+
+$swiss = dates('2024-03-01', '2024-04-30', '+1 day', 'Europe/Zurich');
+$svg = timeChart($swiss, new TimeAxis(tooltipFormat: 'd.m.Y', axisFormat: 'd.m.', timeZone: 'Europe/Zurich'));
+check('time zone and formats, across summer time', tooltipDates($svg)[0] === '01.03.2024' && in_array('30.04.2024', tooltipDates($svg), true)
+    && axisLabels($svg)[0] === '01.03.' && in_array('01.04.', axisLabels($svg), true));
+$labels = axisLabels(timeChart(dates('2020-01-01', '2024-01-01', '+1 month'), new TimeAxis(axisFormat: 'Y', timeZone: 'UTC')));
+check('coarse axisFormat never repeats a label', $labels === ['2020', '2021', '2022', '2023', '2024']);
+check('one date', axisLabels(timeChart([0])) === ['1 Jan 1970']);
+check('two dates around new year', axisLabels(timeChart(dates('2023-12-31', '2024-01-01', '+1 day'))) === ['31 Dec 2023', '1 Jan 2024']);
+
+// Any range and size: labels exist, never overlap and stay inside the graph.
+$bad = [];
+foreach ([240, 400, 1024] as $width) {
+    foreach ([1, 59, 3600, 7200, $day, 3 * $day, 20 * $day, 45 * $day, 200 * $day, 900 * $day, 9000 * $day, 36525 * $day, 300000 * $day] as $range) {
+        foreach ([2, 7, 40] as $points) {
+            $times = array_values(array_unique(array_map(fn (int $i): int => 1700000000 - intdiv($range * $i, $points - 1), range(0, $points - 1))));
+            $svg = timeChart($times, null, ['width' => $width]);
+            preg_match_all('/<text class="t2" x="([^"]+)"[^>]*text-anchor="middle"[^>]*>([^<]*)</', $svg, $m, PREG_SET_ORDER);
+            $right = 0.0;
+            foreach ($m as [, $x, $text]) {
+                $half = TextMetrics::width($text, 14.0) / 2;
+                if ($x - $half < $right || $x + $half > $width) {
+                    $bad[] = "$width px, $range s, $points points: $text";
+                }
+                $right = $x + $half;
+            }
+            if ($m === []) {
+                $bad[] = "$width px, $range s, $points points: no label";
+            }
+        }
+    }
+}
+check('labels fit at any range: ' . implode('; ', $bad), $bad === []);
+
+throws('text label on a time axis', fn () => timeChart([0, 'March']));
+throws('milliseconds', fn () => timeChart([1700000000000, 1700000001000]));
+throws('repeated timestamp', fn () => timeChart([5, 5]));
+throws('unknown time zone', fn () => new TimeAxis(timeZone: 'Mars/Base'));
+throws('empty date format', fn () => new TimeAxis(tooltipFormat: ''));
 
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
