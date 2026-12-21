@@ -57,7 +57,7 @@ new LineChart(..., options: new LineChartOptions(
 
 | Option | Default | What it does |
 |---|---|---|
-| `width`, `height` | 800, 450 | Size of the viewBox. The SVG scales down to its container. |
+| `width`, `height` | 1024, 512 | Size of the viewBox. The SVG scales down to its container. |
 | `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). |
 | `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |

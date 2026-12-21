@@ -42,8 +42,8 @@ final readonly class LineChartOptions
      * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
      */
     public function __construct(
-        public int $width = 800,
-        public int $height = 450,
+        public int $width = 1024,
+        public int $height = 512,
         public ColorScheme $colorScheme = ColorScheme::Light,
         ?NumberFormat $numberFormat = null,
         public ?\Closure $formatter = null,
