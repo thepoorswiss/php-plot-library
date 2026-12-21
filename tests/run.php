@@ -166,6 +166,12 @@ check('non interactive has no hover', !str_contains($svg, 'class="hover"'));
 $svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Dark)])->render();
 check('dark surface', str_contains($svg, 'fill="#191919"'));
 
+// Y title is vertical.
+$svg = chart()->render();
+check('y title rotated', (bool) preg_match('/<text class="tt"[^>]*transform="rotate\\(-90 [^"]*"[^>]*>Y</', $svg));
+$svg = chart(['yTitle' => ''])->render();
+check('no y title, no rotation', !str_contains($svg, 'rotate(-90'));
+
 // Title colors.
 $svg = chart()->render();
 check('default title color', substr_count($svg, 'class="tt"') === 3 && substr_count($svg, 'fill="#115583"') === 3);
