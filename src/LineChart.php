@@ -250,12 +250,6 @@ final class LineChart
             $y = $rowY + 10 + 10;
         }
 
-        $yTitleY = null;
-        if ($this->yTitle !== '') {
-            $yTitleY = $y + $axisSize;
-            $y += $axisSize + 10;
-        }
-
         $plotTop = $y + 8;
         $plotBottom = $H - $pad - $axisSize - 10 - ($this->xTitle !== '' ? $axisSize + 12 : 0);
         if ($plotBottom - $plotTop < 40) {
@@ -298,7 +292,9 @@ final class LineChart
         $firstXLabelHalf = TextMetrics::width($this->xLabels[0], $axisSize) / 2;
         $lastXLabelHalf = TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2;
 
-        $plotLeft = $pad + max($yLabelWidth + 10, $firstXLabelHalf - 4);
+        // The Y title is drawn rotated, reading bottom to top, in a column left of the tick labels.
+        $yTitleReserve = $this->yTitle !== '' ? $axisSize + 8 : 0.0;
+        $plotLeft = $pad + $yTitleReserve + max($yLabelWidth + 10, $firstXLabelHalf - 4);
 
         $endLabels = $this->endLabelTexts();
         $endLabelWidth = 0.0;
@@ -352,10 +348,12 @@ final class LineChart
         }
 
         $yTitleSvg = '';
-        if ($yTitleY !== null) {
+        if ($this->yTitle !== '') {
+            $yTitleX = $pad + $axisSize * 0.8;
+            $yTitleY = ($plotTop + $plotBottom) / 2;
             $yTitleSvg = sprintf(
-                '<text class="tt" x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>',
-                Svg::n($pad),
+                '<text class="tt" x="%1$s" y="%2$s" transform="rotate(-90 %1$s %2$s)" text-anchor="middle" font-size="%3$s" font-weight="600" fill="%4$s">%5$s</text>',
+                Svg::n($yTitleX),
                 Svg::n($yTitleY),
                 Svg::n($axisSize),
                 $theme->titles,
