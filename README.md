@@ -139,7 +139,7 @@ new LineChart(..., options: new LineChartOptions(
 | Option | Default | What it does |
 |---|---|---|
 | `width`, `height` | 1024, 512 | Size of the viewBox. The SVG scales down to its container. |
-| `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). |
+| `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). Without `decimals`, tooltips show the exact values and end labels are rounded to whole numbers; setting it rounds both. |
 | `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
 | `yMin`, `yMax` | null | Force the Y axis range, for example `yMin: 50` to start the axis at 50 instead of 0. Either one can be set alone, and `yMin` overrides `beginAtZero`. |
@@ -149,7 +149,7 @@ new LineChart(..., options: new LineChartOptions(
 | `showPoints` | null | Dots on every point. null: only with 24 points or fewer. |
 | `endLabels` | `EndLabels::Value` | Text at the end of each line: `None`, `Value`, `Name`, `NameAndValue`. Labels are spread apart so they never overlap. |
 | `colorScheme` | `ColorScheme::Light` | `Light`, `Dark`, or `Auto` (follows the visitor's system dark mode). |
-| `interactive` | true | Hover tooltips with all values for that x (pure CSS, no JavaScript). |
+| `interactive` | true | Hover tooltips with all exact values for that x, unless `decimals` rounds them (pure CSS, no JavaScript). |
 | `titleColor`, `darkTitleColor` | `#115583`, `#7cb8e4` | Color of the title, X title and Y title (hex), in light and dark mode. |
 | `colors`, `darkColors` | built-in palette | Your own series colors (hex), in order. The built-in 8 colors are colorblind-checked. |
 | `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
@@ -170,6 +170,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 134 checks, no PHPUnit needed
+php tests/run.php        # 149 checks, no PHPUnit needed
 php examples/demo.php    # writes 8 sample graphs to examples/output/
 ```

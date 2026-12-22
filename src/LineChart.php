@@ -874,6 +874,13 @@ final class LineChart
         return $formatter !== null ? (string) $formatter($value) : $numberFormat->format($value);
     }
 
+    private function formatTooltip(float $value, int $s): string
+    {
+        [$numberFormat, $formatter] = $this->format($this->isOnRight($s));
+
+        return $formatter !== null ? (string) $formatter($value) : $numberFormat->formatTooltip($value);
+    }
+
     private function formatAxis(float $value, int $stepDecimals, float $maxAbs, bool $right = false): string
     {
         [$numberFormat, $formatter] = $this->format($right);
@@ -1000,7 +1007,7 @@ final class LineChart
             $rows = [];
             $valueWidth = 0.0;
             foreach ($this->series as $s => $values) {
-                $text = $values[$i] === null ? '–' : $this->formatValue($values[$i], $s);
+                $text = $values[$i] === null ? '–' : $this->formatTooltip($values[$i], $s);
                 $rows[] = [$s, $text];
                 $valueWidth = max($valueWidth, TextMetrics::width($text, $size, true));
             }

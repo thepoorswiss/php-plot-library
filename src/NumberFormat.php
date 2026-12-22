@@ -9,11 +9,15 @@ namespace PoorSwiss\Charts;
  *
  * Example: new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: 'CHF ')
  * formats 12345.6 as "CHF 12'346".
+ *
+ * Without $decimals, tooltips show the exact value (12345.6) and end labels are
+ * rounded to whole numbers. Setting it applies the same rounding to both.
  */
 final readonly class NumberFormat
 {
     public function __construct(
-        public int $decimals = 0,
+        /** null: exact values in tooltips, no decimals in end labels. */
+        public ?int $decimals = null,
         public string $thousandsSeparator = ',',
         public string $decimalPoint = '.',
         public string $prefix = '',
@@ -21,20 +25,26 @@ final readonly class NumberFormat
         /** Write large axis values as 1.5k, 2M, 3B instead of 1,500 / 2,000,000. */
         public bool $compactAxis = false,
     ) {
-        if ($decimals < 0 || $decimals > 10) {
+        if ($decimals !== null && ($decimals < 0 || $decimals > 10)) {
             throw new \InvalidArgumentException('NumberFormat decimals must be between 0 and 10.');
         }
     }
 
-    /** Formats a value as shown in tooltips and end labels. */
+    /** Formats a value as shown in end labels: rounded to $decimals, or to a whole number without it. */
     public function format(float $value, ?int $decimals = null): string
     {
-        $decimals ??= $this->decimals;
+        $decimals ??= $this->decimals ?? 0;
         $rounded = round($value, $decimals);
         $sign = $rounded < 0 ? '-' : '';
         $body = number_format(abs($rounded), $decimals, $this->decimalPoint, $this->thousandsSeparator);
 
         return $sign . $this->prefix . $body . $this->suffix;
+    }
+
+    /** Formats a value as shown in tooltips: exact, unless $decimals asks for rounding. */
+    public function formatTooltip(float $value): string
+    {
+        return $this->format($value, $this->decimals ?? self::exactDecimals($value));
     }
 
     /**
@@ -57,6 +67,22 @@ final readonly class NumberFormat
         }
 
         return $this->format($value, $stepDecimals);
+    }
+
+    /**
+     * Smallest number of decimals that writes $value exactly. Stops at 14 significant
+     * digits, so 0.1 + 0.2 is written 0.3 and not 0.30000000000000004.
+     */
+    private static function exactDecimals(float $value): int
+    {
+        if ($value == 0.0) {
+            return 0;
+        }
+        // "3.8700000000000e+0": the digits after the point, without trailing zeros, shifted by the exponent.
+        [$mantissa, $exponent] = explode('e', sprintf('%.13e', abs($value)));
+        $digits = strlen(rtrim(substr($mantissa, 2), '0'));
+
+        return max(0, $digits - (int) $exponent);
     }
 
     /** Smallest number of decimals (max 3) that writes $value exactly. */

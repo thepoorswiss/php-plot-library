@@ -19,7 +19,7 @@ final readonly class LineChartOptions
      * @param int $width Width of the SVG viewBox in px. The SVG scales to its container.
      * @param int $height Height of the SVG viewBox in px.
      * @param ColorScheme $colorScheme Light, Dark, or Auto (follows the visitor's system).
-     * @param NumberFormat|null $numberFormat How values are written (decimals, separators, CHF prefix, % suffix...).
+     * @param NumberFormat|null $numberFormat How values are written (decimals, separators, CHF prefix, % suffix...). Tooltips show exact values unless it sets decimals.
      * @param (\Closure(float): string)|null $formatter Full control over value text. Overrides $numberFormat everywhere.
      * @param bool $beginAtZero Start the Y axis at 0 when all values are positive (and end at 0 when all are negative).
      * @param float|null $yMin Force the bottom of the Y axis (overrides $beginAtZero). Labeled when a round step reaches it.
