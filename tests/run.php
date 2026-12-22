@@ -108,12 +108,17 @@ set_error_handler(static function (int $level, string $message) use (&$warnings)
 
     return true;
 });
-$extra = chart(['series' => [[1, 2, 3, 99, 'abc'], [3, 2, 1]]])->render();
-$exact = chart()->render();
+$extra = chart(['series' => [[3, 2, 1], [1, 2, 3, 99, 'abc']]]);
+$exact = chart(['series' => [[3, 2, 1], [1, 2, 3]]]);
 restore_error_handler();
 check('one warning for extra values', count($warnings) === 1 && $warnings[0][0] === E_USER_WARNING);
-check('warning names series and counts', str_contains($warnings[0][1] ?? '', 'Series "A" has 5 values but there are only 3 x labels'));
-check('extra values dropped', $extra === $exact);
+check('warning names series and counts', str_contains($warnings[0][1] ?? '', 'Series "B" has 5 values but there are only 3 x labels'));
+check('extra values dropped', $extra->render() === $exact->render());
+check('no warnings for good input', $exact->warnings() === []);
+$list = $extra->warnings();
+check('warnings() details', count($list) === 1 && $list[0]->seriesIndex === 1 && $list[0]->legend === 'B'
+    && $list[0]->valueCount === 5 && $list[0]->labelCount === 3);
+check('warnings() text matches PHP warning', (string) ($list[0] ?? '') === ($warnings[0][1] ?? null));
 throws('non numeric value', fn () => chart(['series' => [[1, 'abc', 3], [1, 2, 3]]]));
 throws('empty x labels', fn () => chart(['xLabels' => [], 'series' => [[], []]]));
 throws('no series', fn () => chart(['legends' => [], 'series' => []]));

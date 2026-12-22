@@ -75,6 +75,18 @@ $chart = new LineChart(
 
 ![Time axis over a century](examples/previews/time-axis-century.png)
 
+## Warnings
+
+`$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
+
+```php
+foreach ($chart->warnings() as $warning) {
+    error_log("$path: $warning"); // Series "AVS" has 5 values but there are only 4 x labels. ...
+}
+```
+
+Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
+
 ## Options
 
 Pass a `LineChartOptions` with only what you want to change:

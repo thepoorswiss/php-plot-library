@@ -39,6 +39,8 @@ final class LineChart
     private readonly array $timestamps;
     private readonly ?TimeScale $timeScale;
     private readonly LineChartOptions $options;
+    /** @var list<ChartWarning> */
+    private readonly array $warnings;
 
     /**
      * @param string $title Graph title (empty string for none).
@@ -104,6 +106,7 @@ final class LineChart
         }
 
         $clean = [];
+        $warnings = [];
         $hasValue = false;
         foreach ($series as $s => $values) {
             if (!is_array($values)) {
@@ -111,12 +114,14 @@ final class LineChart
             }
             $values = array_values($values);
             if (count($values) > count($xLabels)) {
-                trigger_error(sprintf(
+                $message = sprintf(
                     'Series "%s" has %d values but there are only %d x labels. Values past the last label are dropped.',
                     (string) $legends[$s],
                     count($values),
                     count($xLabels),
-                ), E_USER_WARNING);
+                );
+                $warnings[] = new ChartWarning($message, $s, (string) $legends[$s], count($values), count($xLabels));
+                trigger_error($message, E_USER_WARNING);
                 $values = array_slice($values, 0, count($xLabels));
             }
             if (count($values) < count($xLabels)) {
@@ -157,6 +162,8 @@ final class LineChart
             $clean[] = $row;
         }
 
+        $this->warnings = $warnings;
+
         if (!$hasValue) {
             throw new \InvalidArgumentException('The graph has no values to plot.');
         }
@@ -191,6 +198,16 @@ final class LineChart
             static fn (array $row): array => array_map(static fn (int $i): ?float => $row[$i], $order),
             $clean,
         );
+    }
+
+    /**
+     * Problems in the input that did not stop the graph, in series order. Empty when there are none.
+     *
+     * @return list<ChartWarning>
+     */
+    public function warnings(): array
+    {
+        return $this->warnings;
     }
 
     /**
