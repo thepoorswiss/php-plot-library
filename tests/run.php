@@ -121,7 +121,8 @@ $s = NiceScale::compute(-40, 26.6, 6, true);
 check('negative fixed min is labeled', $s->min == -40 && $s->ticks[0] == -40.0 && in_array(0.0, $s->ticks, true));
 
 // ---- Validation
-throws('legend/series mismatch', fn () => chart(['legends' => ['A']]));
+throws('more legends than series', fn () => chart(['legends' => ['A', 'B', 'C']]));
+throws('no legends', fn () => chart(['legends' => []]));
 throws('series too short', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
 
 // Extra values are dropped with a warning that names the series.
@@ -142,6 +143,30 @@ $list = $extra->warnings();
 check('warnings() details', count($list) === 1 && $list[0]->seriesIndex === 1 && $list[0]->legend === 'B'
     && $list[0]->valueCount === 5 && $list[0]->labelCount === 3);
 check('warnings() text matches PHP warning', (string) ($list[0] ?? '') === ($warnings[0][1] ?? null));
+
+// Series without a legend are dropped with a warning, also from the second axis.
+$warnings = [];
+set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+    $warnings[] = [$level, $message];
+
+    return true;
+});
+$three = [[1, 2, 3], [3, 2, 1], [1000, 'abc']];
+$extra = chart(['series' => $three]);
+$list = $extra->warnings();
+check('extra series: one warning', count($warnings) === 1 && $warnings[0] === [E_USER_WARNING, (string) $list[0]]);
+check('extra series: details', count($list) === 1 && $list[0]->seriesIndex === 2 && $list[0]->legend === null
+    && $list[0]->valueCount === 2 && $list[0]->labelCount === 3 && str_contains($list[0]->message, 'got 2 legends and 3 series'));
+check('extra series dropped', $extra->render() === chart()->render());
+$nine = chart(['legends' => range(1, 8), 'series' => array_fill(0, 9, [1, 2, 3])]);
+check('9 series with 8 legends', parses($nine->render()) && count($nine->warnings()) === 1);
+check('both kinds of warnings', count(chart(['series' => [[1, 2, 3, 4], [3, 2, 1], [1, 2, 3]]])->warnings()) === 2);
+$onRight = static fn (array $positions, array $series): string
+    => chart(['series' => $series, 'options' => new LineChartOptions(secondAxis: new SecondAxis($positions, 'Right'))])->render();
+check('dropped series leaves the second axis', $onRight([1, 2], $three) === $onRight([1], array_slice($three, 0, 2)));
+check('no second axis when all its series are dropped', $onRight([2], $three) === chart()->render());
+throws('second axis position that never existed', fn () => $onRight([3], $three));
+restore_error_handler();
 throws('non numeric value', fn () => chart(['series' => [[1, 'abc', 3], [1, 2, 3]]]));
 throws('empty x labels', fn () => chart(['xLabels' => [], 'series' => [[], []]]));
 throws('no series', fn () => chart(['legends' => [], 'series' => []]));

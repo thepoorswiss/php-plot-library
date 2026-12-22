@@ -40,6 +40,8 @@ final class LineChart
     private readonly array $timestamps;
     private readonly ?TimeScale $timeScale;
     private readonly LineChartOptions $options;
+    /** The second axis without the series that were dropped. */
+    private readonly ?SecondAxis $secondAxis;
     /** @var list<ChartWarning> */
     private readonly array $warnings;
 
@@ -51,6 +53,7 @@ final class LineChart
      * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
      *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
+     *        Series past the last legend are dropped with an E_USER_WARNING; too few series is an error.
      *        Values past the last x label are dropped with an E_USER_WARNING; too few values is an error.
      *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
      */
@@ -75,6 +78,37 @@ final class LineChart
         if ($series === []) {
             throw new \InvalidArgumentException('series must contain at least one series.');
         }
+        $warnings = [];
+        $secondAxis = $this->options->secondAxis;
+        if ($legends !== [] && count($series) > count($legends)) {
+            $given = count($series);
+            foreach (array_slice($series, count($legends), null, true) as $s => $values) {
+                $message = sprintf(
+                    'Series #%d (the first one is #0) has no legend: got %d legends and %d series. This series is dropped.',
+                    $s,
+                    count($legends),
+                    $given,
+                );
+                $warnings[] = new ChartWarning($message, $s, null, is_array($values) ? count($values) : 0, count($xLabels));
+                trigger_error($message, E_USER_WARNING);
+            }
+            $series = array_slice($series, 0, count($legends));
+
+            if ($secondAxis !== null) {
+                // Forget the dropped series, but leave positions that never existed for the check below.
+                $kept = array_filter($secondAxis->series, static fn (int $s): bool => $s < count($legends) || $s >= $given);
+                $secondAxis = $kept === [] ? null : new SecondAxis(
+                    $kept,
+                    $secondAxis->title,
+                    $secondAxis->numberFormat,
+                    $secondAxis->formatter,
+                    $secondAxis->beginAtZero,
+                    $secondAxis->yMin,
+                    $secondAxis->yMax,
+                );
+            }
+        }
+        $this->secondAxis = $secondAxis;
         if (count($legends) !== count($series)) {
             throw new \InvalidArgumentException(sprintf(
                 'There must be one legend per series: got %d legends and %d series.',
@@ -95,8 +129,8 @@ final class LineChart
             throw new \InvalidArgumentException('Not enough darkColors for the number of series.');
         }
 
-        if ($this->options->secondAxis !== null) {
-            foreach ($this->options->secondAxis->series as $s) {
+        if ($this->secondAxis !== null) {
+            foreach ($this->secondAxis->series as $s) {
                 if ($s >= count($series)) {
                     throw new \InvalidArgumentException(sprintf(
                         'The second axis uses series #%d but the last series is #%d (the first one is #0).',
@@ -105,7 +139,7 @@ final class LineChart
                     ));
                 }
             }
-            if (count($this->options->secondAxis->series) === count($series)) {
+            if (count($this->secondAxis->series) === count($series)) {
                 throw new \InvalidArgumentException('At least one series must stay on the left axis.');
             }
         }
@@ -122,7 +156,6 @@ final class LineChart
         }
 
         $clean = [];
-        $warnings = [];
         $hasValue = false;
         foreach ($series as $s => $values) {
             if (!is_array($values)) {
@@ -217,7 +250,7 @@ final class LineChart
     }
 
     /**
-     * Problems in the input that did not stop the graph, in series order. Empty when there are none.
+     * Problems in the input that did not stop the graph. Empty when there are none.
      *
      * @return list<ChartWarning>
      */
@@ -335,7 +368,7 @@ final class LineChart
         $plotHeight = $plotBottom - $plotTop;
 
         // ---------- Y scale ----------
-        $second = $o->secondAxis;
+        $second = $this->secondAxis;
         [$dataMin, $dataMax] = $this->dataRange(false, $o->beginAtZero);
         if ($o->highlightY !== null) {
             $dataMin = min($dataMin, $o->highlightY);
@@ -757,7 +790,7 @@ final class LineChart
 
     private function isOnRight(int $s): bool
     {
-        return in_array($s, $this->options->secondAxis->series ?? [], true);
+        return in_array($s, $this->secondAxis->series ?? [], true);
     }
 
     /**
@@ -859,7 +892,7 @@ final class LineChart
      */
     private function format(bool $right): array
     {
-        $axis = $right ? $this->options->secondAxis : null;
+        $axis = $right ? $this->secondAxis : null;
         if ($axis !== null && ($axis->numberFormat !== null || $axis->formatter !== null)) {
             return [$axis->numberFormat ?? $this->options->numberFormat, $axis->formatter];
         }
@@ -897,7 +930,7 @@ final class LineChart
     private function endLabelTexts(): array
     {
         $mode = $this->options->endLabels;
-        if ($mode === EndLabels::None || $this->options->secondAxis !== null) {
+        if ($mode === EndLabels::None || $this->secondAxis !== null) {
             return [];
         }
         $last = count($this->xLabels) - 1;
@@ -1218,8 +1251,8 @@ final class LineChart
         if ($this->timestamps !== []) {
             $data[] = $this->timestamps;
         }
-        if ($this->options->secondAxis !== null) {
-            $data[] = $this->options->secondAxis->series;
+        if ($this->secondAxis !== null) {
+            $data[] = $this->secondAxis->series;
         }
 
         return 'lc-' . hash('crc32b', serialize($data));
