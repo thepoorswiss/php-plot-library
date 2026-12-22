@@ -40,6 +40,8 @@ final class LineChart
     private readonly array $timestamps;
     private readonly ?TimeScale $timeScale;
     private readonly LineChartOptions $options;
+    /** @var list<ChartWarning> */
+    private readonly array $warnings;
 
     /**
      * @param string $title Graph title (empty string for none).
@@ -49,6 +51,7 @@ final class LineChart
      * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
      *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
+     *        Values past the last x label are dropped with an E_USER_WARNING; too few values is an error.
      *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
      */
     public function __construct(
@@ -104,13 +107,25 @@ final class LineChart
         }
 
         $clean = [];
+        $warnings = [];
         $hasValue = false;
         foreach ($series as $s => $values) {
             if (!is_array($values)) {
                 throw new \InvalidArgumentException(sprintf('Series #%d must be a list of values.', $s));
             }
             $values = array_values($values);
-            if (count($values) !== count($xLabels)) {
+            if (count($values) > count($xLabels)) {
+                $message = sprintf(
+                    'Series "%s" has %d values but there are only %d x labels. Values past the last label are dropped.',
+                    (string) $legends[$s],
+                    count($values),
+                    count($xLabels),
+                );
+                $warnings[] = new ChartWarning($message, $s, (string) $legends[$s], count($values), count($xLabels));
+                trigger_error($message, E_USER_WARNING);
+                $values = array_slice($values, 0, count($xLabels));
+            }
+            if (count($values) < count($xLabels)) {
                 throw new \InvalidArgumentException(sprintf(
                     'Series "%s" has %d values but there are %d x labels.',
                     (string) $legends[$s],
@@ -148,6 +163,8 @@ final class LineChart
             $clean[] = $row;
         }
 
+        $this->warnings = $warnings;
+
         if (!$hasValue) {
             throw new \InvalidArgumentException('The graph has no values to plot.');
         }
@@ -182,6 +199,16 @@ final class LineChart
             static fn (array $row): array => array_map(static fn (int $i): ?float => $row[$i], $order),
             $clean,
         );
+    }
+
+    /**
+     * Problems in the input that did not stop the graph, in series order. Empty when there are none.
+     *
+     * @return list<ChartWarning>
+     */
+    public function warnings(): array
+    {
+        return $this->warnings;
     }
 
     /**

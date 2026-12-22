@@ -37,7 +37,7 @@ $svg = $chart->render();                                     // or get the SVG a
 
 Rules:
 
-- One legend per series, and each series has exactly one value per x label.
+- One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`); too few values is an error.
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
@@ -74,6 +74,18 @@ $chart = new LineChart(
 | `axisFormat` | automatic | PHP date format of the labels under the axis. |
 
 ![Time axis over a century](examples/previews/time-axis-century.png)
+
+## Warnings
+
+`$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
+
+```php
+foreach ($chart->warnings() as $warning) {
+    error_log("$path: $warning"); // Series "AVS" has 5 values but there are only 4 x labels. ...
+}
+```
+
+Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
 
 ## Options
 
