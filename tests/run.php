@@ -325,6 +325,26 @@ throws('repeated timestamp', fn () => timeChart([5, 5]));
 throws('unknown time zone', fn () => new TimeAxis(timeZone: 'Mars/Base'));
 throws('empty date format', fn () => new TimeAxis(tooltipFormat: ''));
 
+// ---- Highlighted line
+$hl = static function (array $series, mixed ...$options): string {
+    return chart(['series' => $series, 'options' => new LineChartOptions(...$options)])->render();
+};
+$mixed = [[-10, 5, 20], [3, 2, 1]];
+check('no highlight by default', !str_contains($hl($mixed), 'class="hl"'));
+$svg = $hl($mixed, highlightY: 0);
+check('highlight drawn once', parses($svg) && substr_count($svg, 'class="hl"') === 1);
+check('highlight replaces the tick label', substr_count($svg, '>0</text>') === 1 && str_contains($svg, 'font-weight="600" fill="#191919">0</text>'));
+preg_match('/class="hl" x1="[^"]+" y1="([^"]+)"/', $svg, $m);
+check('highlight sits on the zero line', str_contains($svg, 'class="base"') && (bool) preg_match('/class="base" x1="[^"]+" y1="' . preg_quote($m[1], '/') . '"/', $svg));
+check('highlight is under the series', strpos($svg, 'class="hl"') < strpos($svg, 'class="s0" d="M'));
+check('highlight between ticks keeps its decimals', str_contains($hl($mixed, highlightY: 7.25), '>7.25</text>'));
+check('axis stretches to the highlight', str_contains($hl([[1, 2, 3], [3, 2, 1]], highlightY: 50), 'class="hl"'));
+check('axis stretches down without beginAtZero', str_contains($hl([[50, 52, 53], [53, 52, 51]], beginAtZero: false, highlightY: 0), '>0</text>'));
+check('highlight outside yMin is not drawn', !str_contains($hl([[50, 52, 53], [53, 52, 51]], yMin: 50, highlightY: 0), 'class="hl"'));
+check('highlight -0.0', !str_contains($hl($mixed, highlightY: -0.0), '>-0<'));
+check('highlight follows dark mode', str_contains($hl($mixed, highlightY: 0, colorScheme: ColorScheme::Auto), ' .hl{stroke:#9c9c9c}'));
+throws('highlight NaN', fn () => new LineChartOptions(highlightY: NAN));
+
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
 $path = "$dir/out.svg";

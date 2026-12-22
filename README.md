@@ -95,6 +95,7 @@ new LineChart(..., options: new LineChartOptions(
 | `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
 | `yMin`, `yMax` | null | Force the Y axis range, for example `yMin: 50` to start the axis at 50 instead of 0. Either one can be set alone, and `yMin` overrides `beginAtZero`. |
+| `highlightY` | null | Draws a stronger horizontal line at the Y value you choose, with its label in bold. For example, `highlightY: 0` shows where returns turn negative. The axis stretches to include it, unless `yMin` or `yMax` leaves it out. |
 | `smooth` | false | Smooth curves that never overshoot the data. |
 | `area` | false | Light wash under each line. |
 | `showPoints` | null | Dots on every point. null: only with 24 points or fewer. |
@@ -120,6 +121,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 95 checks, no PHPUnit needed
-php examples/demo.php    # writes 6 sample graphs to examples/output/
+php tests/run.php        # 107 checks, no PHPUnit needed
+php examples/demo.php    # writes 7 sample graphs to examples/output/
 ```

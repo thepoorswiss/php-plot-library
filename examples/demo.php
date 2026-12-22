@@ -130,4 +130,23 @@ for ($d = new DateTimeImmutable('1924-01-01', $zone), $i = 0; $d->format('Y') < 
     ),
 ))->save("$out/time-century.svg");
 
+// 7. A highlighted 0% line: where an investment turns from a loss into a profit.
+$months = range(12, 240, 12);
+$worst = static fn (float $start, float $end, float $speed): array => array_map(
+    static fn (int $m): float => round($end - ($end - $start) * exp(-$m / $speed), 1),
+    $months,
+);
+(new LineChart(
+    title: 'Worst yearly returns by holding period (made-up data)',
+    xTitle: 'Holding period (months)',
+    yTitle: 'Worst yearly return',
+    legends: ['Stocks', 'Bonds', 'Gold'],
+    xLabels: $months,
+    series: [$worst(-75, 3.5, 45), $worst(-32, 1.2, 60), $worst(-48, -3, 70)],
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 1, suffix: '%'),
+        highlightY: 0,
+    ),
+))->save("$out/highlight-zero.svg");
+
 echo "Wrote graphs to $out\n";

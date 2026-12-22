@@ -26,6 +26,7 @@ final class LineChart
 {
     private const float LINE_WIDTH = 2.0;
     private const float POINT_RADIUS = 4.0;
+    private const float HIGHLIGHT_WIDTH = 2.0;
     /** On a time axis, points closer than this (px) share one tooltip. */
     private const float MIN_TOOLTIP_SPACING = 2.0;
 
@@ -301,6 +302,10 @@ final class LineChart
                 $dataMax = 0.0;
             }
         }
+        if ($o->highlightY !== null) {
+            $dataMin = min($dataMin, $o->highlightY);
+            $dataMax = max($dataMax, $o->highlightY);
+        }
         if ($o->yMin !== null) {
             $dataMin = $o->yMin;
             if ($o->yMax === null && $dataMax < $dataMin) {
@@ -318,8 +323,23 @@ final class LineChart
             $tickLabels[] = $this->formatAxis($tick, $scale->decimals, $maxAbs);
         }
 
+        // The highlighted value, unless yMin or yMax leaves it out of the plot.
+        $highlight = $o->highlightY;
+        if ($highlight !== null && ($highlight < $scale->min - 1e-9 * $scale->step || $highlight > $scale->max + 1e-9 * $scale->step)) {
+            $highlight = null;
+        }
+        $highlightLabel = '';
+        if ($highlight !== null) {
+            // It can fall between two ticks and need more decimals than they do.
+            $decimals = $scale->decimals;
+            while ($decimals < 10 && abs(round($highlight, $decimals) - $highlight) > $scale->step * 1e-9) {
+                $decimals++;
+            }
+            $highlightLabel = $this->formatAxis($highlight + 0.0, $decimals, $maxAbs); // + 0.0 turns -0.0 into 0.0
+        }
+
         // ---------- Horizontal layout ----------
-        $yLabelWidth = 0.0;
+        $yLabelWidth = TextMetrics::width($highlightLabel, $axisSize, true);
         foreach ($tickLabels as $label) {
             $yLabelWidth = max($yLabelWidth, TextMetrics::width($label, $axisSize));
         }
@@ -376,6 +396,24 @@ final class LineChart
 
         // ---------- Grid and Y axis ----------
         $gridSvg = '';
+        $highlightSvg = '';
+        $highlightY = null;
+        if ($highlight !== null) {
+            $highlightY = $yAt($highlight);
+            $highlightSvg = sprintf(
+                '<line class="hl" x1="%1$s" y1="%2$s" x2="%3$s" y2="%2$s" stroke="%4$s" stroke-width="%5$s" shape-rendering="crispEdges"/>'
+                . '<text class="t1" x="%6$s" y="%2$s" dy="0.32em" text-anchor="end" font-size="%7$s" font-weight="600" fill="%8$s">%9$s</text>',
+                Svg::n($plotLeft),
+                Svg::n($highlightY),
+                Svg::n($plotRight),
+                $theme->textSecondary,
+                Svg::n(self::HIGHLIGHT_WIDTH),
+                Svg::n($plotLeft - 10),
+                Svg::n($axisSize),
+                $theme->textPrimary,
+                Svg::esc($highlightLabel),
+            );
+        }
         foreach ($scale->ticks as $i => $tick) {
             $ty = $yAt($tick);
             $isZero = abs($tick) < 1e-12;
@@ -388,6 +426,9 @@ final class LineChart
                 Svg::n($plotRight),
                 $isZero || $isBottom ? $theme->baseline : $theme->grid,
             );
+            if ($highlightY !== null && abs($ty - $highlightY) < $axisSize + 2) {
+                continue; // the highlighted value's own label takes this place
+            }
             $gridSvg .= sprintf(
                 '<text class="t2" x="%s" y="%s" dy="0.32em" text-anchor="end" font-size="%s" fill="%s">%s</text>',
                 Svg::n($plotLeft - 10),
@@ -610,6 +651,9 @@ final class LineChart
         $out[] = '<g>' . $gridSvg . '</g>';
         $out[] = $this->watermark($plotLeft, $plotRight, $plotTop, $plotBottom);
         $out[] = '<g>' . $xAxisSvg . '</g>';
+        if ($highlightSvg !== '') {
+            $out[] = '<g>' . $highlightSvg . '</g>';
+        }
         $out[] = $seriesSvg;
         $out[] = '<g>' . $pointsSvg . '</g>';
         $out[] = '<g>' . $endSvg . '</g>';
@@ -962,7 +1006,7 @@ final class LineChart
     {
         $css = sprintf(
             '%1$s .bg{fill:%2$s}%1$s .t1{fill:%3$s}%1$s .t2{fill:%4$s}%1$s .grid{stroke:%5$s}'
-            . '%1$s .base,%1$s .grid-strong{stroke:%6$s}%1$s .ring{stroke:%2$s}%1$s .xh{stroke:%4$s}'
+            . '%1$s .base,%1$s .grid-strong{stroke:%6$s}%1$s .ring{stroke:%2$s}%1$s .xh,%1$s .hl{stroke:%4$s}'
             . '%1$s .tipbox{fill:%2$s;stroke:%7$s}%1$s .tt{fill:%8$s}',
             $sel,
             $t->surface,

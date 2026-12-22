@@ -42,6 +42,9 @@ final readonly class LineChartOptions
      * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
      * @param TimeAxis|null $timeAxis Treat xLabels as Unix timestamps in seconds and place each point at its date.
      *                                null: xLabels are plain labels, drawn at equal distances.
+     * @param float|null $highlightY Draw a stronger horizontal line at this Y value, for example 0 to show where
+     *                               returns turn negative. The Y axis stretches to include it, unless $yMin or
+     *                               $yMax leaves it out: then it is not drawn. null: no line.
      */
     public function __construct(
         public int $width = 1024,
@@ -68,6 +71,7 @@ final readonly class LineChartOptions
         public ?string $watermark = self::DEFAULT_WATERMARK,
         public float $watermarkOpacity = 0.18,
         public ?TimeAxis $timeAxis = null,
+        public ?float $highlightY = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -82,6 +86,9 @@ final readonly class LineChartOptions
         }
         if ($yMin !== null && $yMax !== null && $yMin >= $yMax) {
             throw new \InvalidArgumentException('yMin must be smaller than yMax.');
+        }
+        if ($highlightY !== null && !is_finite($highlightY)) {
+            throw new \InvalidArgumentException('highlightY must be a finite number.');
         }
         foreach ([$colors, $darkColors, [$titleColor, $darkTitleColor]] as $list) {
             foreach ($list ?? [] as $color) {
