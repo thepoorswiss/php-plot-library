@@ -156,8 +156,9 @@ new LineChart(..., options: new LineChartOptions(
 | `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
 | `background` | true | false for a transparent background. |
 | `description` | generated | Screen reader text. By default it describes each series' start and end values. |
-| `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in the bottom right corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
+| `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in a corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
 | `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
+| `watermarkCorner` | null | Corner of the plot for the watermark: `WatermarkCorner::TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. null: the first corner that no line crosses (tried in the order bottom right, bottom left, top right, top left), or bottom right when there is none. From a shortcode, `WatermarkCorner::tryFrom('top_left')` gives the corner, or null for any other text. |
 | `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
 | `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
 | `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
@@ -171,6 +172,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 170 checks, no PHPUnit needed
+php tests/run.php        # 188 checks, no PHPUnit needed
 php examples/demo.php    # writes 8 sample graphs to examples/output/
 ```

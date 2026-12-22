@@ -744,6 +744,14 @@ final class LineChart
             ? $this->hoverLayer($points, $xAt, $plotLeft, $plotRight, $plotTop, $plotBottom, $W, $theme, $id)
             : '';
 
+        // ---------- What the watermark should not cover ----------
+        $watermarkObstacles = $highlightY !== null ? [[[$plotLeft, $highlightY], [$plotRight, $highlightY]]] : [];
+        foreach ($points as $row) {
+            foreach (Svg::runs($row) as $run) {
+                $watermarkObstacles[] = $o->smooth ? Svg::smoothPoints($run) : $run;
+            }
+        }
+
         // ---------- Assemble ----------
         $titleId = $id . '-title';
         $descId = $id . '-desc';
@@ -772,7 +780,7 @@ final class LineChart
         }
         $out[] = $titleSvg . $legendSvg . $yTitleSvg;
         $out[] = '<g>' . $gridSvg . '</g>';
-        $out[] = $this->watermark($plotLeft, $plotRight, $plotTop, $plotBottom);
+        $out[] = $this->watermark($plotLeft, $plotRight, $plotTop, $plotBottom, $watermarkObstacles);
         $out[] = '<g>' . $xAxisSvg . '</g>';
         if ($highlightSvg !== '') {
             $out[] = '<g>' . $highlightSvg . '</g>';
@@ -1168,10 +1176,12 @@ final class LineChart
     /**
      * The watermark image, embedded as a data URI so it also shows when the SVG
      * is loaded with <img> (which blocks external files), and so its own ids and
-     * styles can never clash with the graph's. Sits in the bottom right corner
-     * of the plot, behind the lines.
+     * styles can never clash with the graph's. Sits in a corner of the plot,
+     * behind the lines.
+     *
+     * @param list<list<array{0: float, 1: float}>> $lines What the watermark should stay clear of, as polylines.
      */
-    private function watermark(float $left, float $right, float $top, float $bottom): string
+    private function watermark(float $left, float $right, float $top, float $bottom, array $lines): string
     {
         $path = $this->options->watermark;
         if ($path === null || $this->options->watermarkOpacity <= 0.0) {
@@ -1191,21 +1201,93 @@ final class LineChart
         };
 
         // The box scales with the plot; the image keeps its proportions inside
-        // it and hugs the bottom right corner.
+        // it and hugs the corner.
         $inset = 8.0;
         $height = max(14.0, min(40.0, ($bottom - $top) * 0.12));
         $width = min(($right - $left) * 0.35, $height * 10);
 
+        $corner = $this->options->watermarkCorner;
+        if ($corner === null) {
+            // Only the part of the box that the image fills has to be free.
+            $ratio = self::imageRatio($bytes, $mime) ?? $width / $height;
+            $corner = self::freeCorner(
+                $left + $inset,
+                $right - $inset,
+                $top + $inset,
+                $bottom - $inset,
+                min($width, $height * $ratio),
+                min($height, $width / $ratio),
+                $lines,
+            );
+        }
+        $atLeft = $corner === WatermarkCorner::TopLeft || $corner === WatermarkCorner::BottomLeft;
+        $atTop = $corner === WatermarkCorner::TopLeft || $corner === WatermarkCorner::TopRight;
+
         return sprintf(
-            '<image class="wm" x="%s" y="%s" width="%s" height="%s" preserveAspectRatio="xMaxYMax meet" opacity="%s" href="data:%s;base64,%s" aria-hidden="true"/>',
-            Svg::n($right - $inset - $width),
-            Svg::n($bottom - $inset - $height),
+            '<image class="wm" x="%s" y="%s" width="%s" height="%s" preserveAspectRatio="%s%s meet" opacity="%s" href="data:%s;base64,%s" aria-hidden="true"/>',
+            Svg::n($atLeft ? $left + $inset : $right - $inset - $width),
+            Svg::n($atTop ? $top + $inset : $bottom - $inset - $height),
             Svg::n($width),
             Svg::n($height),
+            $atLeft ? 'xMin' : 'xMax',
+            $atTop ? 'YMin' : 'YMax',
             Svg::n($this->options->watermarkOpacity),
             $mime,
             base64_encode($bytes),
         );
+    }
+
+    /**
+     * The first corner where an image of this size touches none of the lines.
+     * Bottom right when every corner is taken.
+     *
+     * @param list<list<array{0: float, 1: float}>> $lines
+     */
+    private static function freeCorner(
+        float $left,
+        float $right,
+        float $top,
+        float $bottom,
+        float $width,
+        float $height,
+        array $lines,
+    ): WatermarkCorner {
+        $corners = [
+            [WatermarkCorner::BottomRight, $right - $width, $bottom - $height],
+            [WatermarkCorner::BottomLeft, $left, $bottom - $height],
+            [WatermarkCorner::TopRight, $right - $width, $top],
+            [WatermarkCorner::TopLeft, $left, $top],
+        ];
+        $margin = self::POINT_RADIUS + 2; // room for the dots and the thickness of the lines
+
+        foreach ($corners as [$corner, $x, $y]) {
+            foreach ($lines as $line) {
+                foreach ($line as $i => $point) {
+                    // The first point is tested alone, for lines of a single point.
+                    if (Svg::segmentTouches($line[max(0, $i - 1)], $point, $x - $margin, $y - $margin, $x + $width + $margin, $y + $height + $margin)) {
+                        continue 3;
+                    }
+                }
+            }
+
+            return $corner;
+        }
+
+        return WatermarkCorner::BottomRight;
+    }
+
+    /** Width of an image divided by its height, or null when the file does not say. */
+    private static function imageRatio(string $bytes, string $mime): ?float
+    {
+        if ($mime === 'image/svg+xml') {
+            $number = '([0-9.]+(?:[eE][+-]?[0-9]+)?)';
+            $found = preg_match('/<svg\b[^>]*\sviewBox\s*=\s*["\']\s*[^\s,"\']+[\s,]+[^\s,"\']+[\s,]+' . $number . '[\s,]+' . $number . '/', $bytes, $m);
+            [$width, $height] = $found === 1 ? [(float) $m[1], (float) $m[2]] : [0.0, 0.0];
+        } else {
+            [$width, $height] = @getimagesizefromstring($bytes) ?: [0, 0];
+        }
+
+        return $width > 0 && $height > 0 ? $width / $height : null;
     }
 
     private function css(string $id, Theme $light, Theme $dark): string

@@ -37,8 +37,8 @@ final readonly class LineChartOptions
      * @param bool $background Paint the surface color behind the graph (false: transparent).
      * @param string|null $description Text for screen readers. Default: generated from the data.
      * @param string|null $id Element id prefix. Default: derived from the data, stable between runs.
-     * @param string|null $watermark Path to an SVG, PNG, JPEG or WebP image drawn faintly in the bottom right
-     *                               corner of the plot. Default: The Poor Swiss logo. null: no watermark.
+     * @param string|null $watermark Path to an SVG, PNG, JPEG or WebP image drawn faintly in a corner of
+     *                               the plot, behind the lines. Default: The Poor Swiss logo. null: no watermark.
      * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
      * @param TimeAxis|null $timeAxis Treat xLabels as Unix timestamps in seconds and place each point at its date.
      *                                null: xLabels are plain labels, drawn at equal distances.
@@ -48,6 +48,8 @@ final readonly class LineChartOptions
      * @param SecondAxis|null $secondAxis Draw some of the series on a second Y axis, on the right. $beginAtZero, $yMin,
      *                                    $yMax and $highlightY then only apply to the left axis, and $endLabels are
      *                                    not drawn: the right axis takes their place. null: one axis for all series.
+     * @param WatermarkCorner|null $watermarkCorner Corner of the plot for the watermark. null: the first corner that no
+     *                                              line crosses, or the bottom right one when there is none.
      */
     public function __construct(
         public int $width = 1024,
@@ -76,6 +78,7 @@ final readonly class LineChartOptions
         public ?TimeAxis $timeAxis = null,
         public ?float $highlightY = null,
         public ?SecondAxis $secondAxis = null,
+        public ?WatermarkCorner $watermarkCorner = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
