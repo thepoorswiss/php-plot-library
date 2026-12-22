@@ -37,7 +37,7 @@ $svg = $chart->render();                                     // or get the SVG a
 
 Rules:
 
-- One legend per series, and each series has exactly one value per x label.
+- One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`); too few values is an error.
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.

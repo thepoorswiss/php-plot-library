@@ -99,7 +99,21 @@ check('negative fixed min is labeled', $s->min == -40 && $s->ticks[0] == -40.0 &
 
 // ---- Validation
 throws('legend/series mismatch', fn () => chart(['legends' => ['A']]));
-throws('series length mismatch', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
+throws('series too short', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
+
+// Extra values are dropped with a warning that names the series.
+$warnings = [];
+set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+    $warnings[] = [$level, $message];
+
+    return true;
+});
+$extra = chart(['series' => [[1, 2, 3, 99, 'abc'], [3, 2, 1]]])->render();
+$exact = chart()->render();
+restore_error_handler();
+check('one warning for extra values', count($warnings) === 1 && $warnings[0][0] === E_USER_WARNING);
+check('warning names series and counts', str_contains($warnings[0][1] ?? '', 'Series "A" has 5 values but there are only 3 x labels'));
+check('extra values dropped', $extra === $exact);
 throws('non numeric value', fn () => chart(['series' => [[1, 'abc', 3], [1, 2, 3]]]));
 throws('empty x labels', fn () => chart(['xLabels' => [], 'series' => [[], []]]));
 throws('no series', fn () => chart(['legends' => [], 'series' => []]));

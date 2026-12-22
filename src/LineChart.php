@@ -48,6 +48,7 @@ final class LineChart
      * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
      *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
+     *        Values past the last x label are dropped with an E_USER_WARNING; too few values is an error.
      *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
      */
     public function __construct(
@@ -109,7 +110,16 @@ final class LineChart
                 throw new \InvalidArgumentException(sprintf('Series #%d must be a list of values.', $s));
             }
             $values = array_values($values);
-            if (count($values) !== count($xLabels)) {
+            if (count($values) > count($xLabels)) {
+                trigger_error(sprintf(
+                    'Series "%s" has %d values but there are only %d x labels. Values past the last label are dropped.',
+                    (string) $legends[$s],
+                    count($values),
+                    count($xLabels),
+                ), E_USER_WARNING);
+                $values = array_slice($values, 0, count($xLabels));
+            }
+            if (count($values) < count($xLabels)) {
                 throw new \InvalidArgumentException(sprintf(
                     'Series "%s" has %d values but there are %d x labels.',
                     (string) $legends[$s],
