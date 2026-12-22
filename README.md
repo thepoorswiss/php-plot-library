@@ -139,7 +139,7 @@ new LineChart(..., options: new LineChartOptions(
 | Option | Default | What it does |
 |---|---|---|
 | `width`, `height` | 1024, 512 | Size of the viewBox. The SVG scales down to its container. |
-| `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `compactAxis` (axis shows 250k / 1.5M). Without `decimals`, tooltips show the exact values and end labels are rounded to whole numbers; setting it rounds both. |
+| `numberFormat` | `new NumberFormat()` | `decimals`, `thousandsSeparator`, `decimalPoint`, `prefix`, `suffix`, `trimZeros`, `compactAxis` (axis shows 250k / 1.5M). Without `decimals`, tooltips show the exact values and end labels are rounded to whole numbers; setting it rounds both. With `trimZeros: true`, values rounded to `decimals` drop their extra zeros there: 1 and 2.5 instead of 1.00 and 2.50. |
 | `formatter` | null | `fn(float $v): string` for full control of value text. Overrides `numberFormat`. |
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
 | `yMin`, `yMax` | null | Force the Y axis range, for example `yMin: 50` to start the axis at 50 instead of 0. Either one can be set alone, and `yMin` overrides `beginAtZero`. |
@@ -170,6 +170,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 149 checks, no PHPUnit needed
+php tests/run.php        # 161 checks, no PHPUnit needed
 php examples/demo.php    # writes 8 sample graphs to examples/output/
 ```
