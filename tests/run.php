@@ -87,6 +87,15 @@ $hover = static fn (LineChartOptions $o): string => explode('<g class="hover">',
 check('hover shows exact values by default', str_contains($hover(new LineChartOptions()), '>3.87</text>'));
 check('hover rounds when decimals are set', !str_contains($hover(new LineChartOptions(numberFormat: new NumberFormat(decimals: 0))), '3.87'));
 check('hover on the second axis is exact too', str_contains($hover(new LineChartOptions(secondAxis: new SecondAxis([0], numberFormat: new NumberFormat(suffix: '%')))), '>3.87%</text>'));
+$trim = new NumberFormat(decimals: 2, suffix: '%', trimZeros: true);
+foreach (['1%' => 1.0, '2.5%' => 2.5, '3.87%' => 3.874, '2%' => 1.999, '0%' => -0.001, '1,200%' => 1200.0, '-0.1%' => -0.1] as $expected => $value) {
+    check("trimZeros writes $expected, got " . $trim->formatTooltip($value), $trim->formatTooltip($value) === $expected && $trim->format($value) === $expected);
+}
+check('zeros are kept by default', (new NumberFormat(decimals: 2))->formatTooltip(1.0) === '1.00');
+check('trimZeros keeps axis labels aligned', $trim->formatAxis(1.0, 1, 2.0) === '1.0%');
+check('trimZeros without decimals stays exact', (new NumberFormat(trimZeros: true))->formatTooltip(3.875) === '3.875');
+check('hover trims zeros', str_contains($hover(new LineChartOptions(numberFormat: $trim)), '>2%</text>'));
+check('hover trims zeros but keeps decimals', str_contains($hover(new LineChartOptions(numberFormat: $trim)), '>3.87%</text>'));
 throws('bad decimals', fn () => new NumberFormat(decimals: -1));
 
 // ---- NiceScale

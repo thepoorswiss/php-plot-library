@@ -24,6 +24,8 @@ final readonly class NumberFormat
         public string $suffix = '',
         /** Write large axis values as 1.5k, 2M, 3B instead of 1,500 / 2,000,000. */
         public bool $compactAxis = false,
+        /** After rounding to $decimals, write 1 and 2.5 instead of 1.00 and 2.50 in tooltips and end labels. */
+        public bool $trimZeros = false,
     ) {
         if ($decimals !== null && ($decimals < 0 || $decimals > 10)) {
             throw new \InvalidArgumentException('NumberFormat decimals must be between 0 and 10.');
@@ -33,7 +35,12 @@ final readonly class NumberFormat
     /** Formats a value as shown in end labels: rounded to $decimals, or to a whole number without it. */
     public function format(float $value, ?int $decimals = null): string
     {
-        $decimals ??= $this->decimals ?? 0;
+        if ($decimals === null) {
+            $decimals = $this->decimals ?? 0;
+            if ($this->trimZeros) {
+                $decimals = min($decimals, self::exactDecimals(round($value, $decimals)));
+            }
+        }
         $rounded = round($value, $decimals);
         $sign = $rounded < 0 ? '-' : '';
         $body = number_format(abs($rounded), $decimals, $this->decimalPoint, $this->thousandsSeparator);
@@ -44,7 +51,7 @@ final readonly class NumberFormat
     /** Formats a value as shown in tooltips: exact, unless $decimals asks for rounding. */
     public function formatTooltip(float $value): string
     {
-        return $this->format($value, $this->decimals ?? self::exactDecimals($value));
+        return $this->format($value, $this->decimals === null ? self::exactDecimals($value) : null);
     }
 
     /**
