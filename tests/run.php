@@ -74,6 +74,19 @@ check('compact k', $c->formatAxis(250000, 0, 800000) === '$250k');
 check('compact M', $c->formatAxis(1500000, 0, 2000000) === '$1.5M');
 check('compact zero', $c->formatAxis(0, 0, 800000) === '$0');
 check('compact small', $c->formatAxis(500, 0, 900) === '$500');
+$exact = new NumberFormat(suffix: '%');
+foreach ([
+    '3.87%' => 3.87, '4%' => 4.0, '0%' => 0.0, '-0.125%' => -0.125, '1,234.5678%' => 1234.5678, '1,200%' => 1200.0,
+    '0.3%' => 0.1 + 0.2, '0.00000012%' => 1.2e-7, '1,000,000,000,000,000,000%' => 1e18, '3.3333333333333%' => 10 / 3,
+] as $expected => $value) {
+    check("tooltip shows $expected, got " . $exact->formatTooltip($value), $exact->formatTooltip($value) === $expected);
+}
+check('tooltip follows explicit decimals', (new NumberFormat(decimals: 1))->formatTooltip(3.87) === '3.9');
+check('end labels stay whole without decimals', $exact->format(3.87) === '4%');
+$hover = static fn (LineChartOptions $o): string => explode('<g class="hover">', chart(['series' => [[3.87, 2, 3], [3, 2, 1]], 'options' => $o])->render())[1];
+check('hover shows exact values by default', str_contains($hover(new LineChartOptions()), '>3.87</text>'));
+check('hover rounds when decimals are set', !str_contains($hover(new LineChartOptions(numberFormat: new NumberFormat(decimals: 0))), '3.87'));
+check('hover on the second axis is exact too', str_contains($hover(new LineChartOptions(secondAxis: new SecondAxis([0], numberFormat: new NumberFormat(suffix: '%')))), '>3.87%</text>'));
 throws('bad decimals', fn () => new NumberFormat(decimals: -1));
 
 // ---- NiceScale
