@@ -85,15 +85,82 @@ final class Svg
         return $runs;
     }
 
-    /** @param list<array{0: float, 1: float}> $pts */
-    private static function smoothRun(array $pts): string
+    /**
+     * Points along the curve that smoothPath() draws through one run, close enough
+     * together that straight lines between them follow it.
+     *
+     * @param list<array{0: float, 1: float}> $pts
+     * @return list<array{0: float, 1: float}>
+     */
+    public static function smoothPoints(array $pts): array
     {
         $n = count($pts);
-        $d = 'M' . self::n($pts[0][0]) . ' ' . self::n($pts[0][1]);
         if ($n < 3) {
-            return $n === 2 ? $d . 'L' . self::n($pts[1][0]) . ' ' . self::n($pts[1][1]) : $d;
+            return $pts;
         }
 
+        $tangents = self::tangents($pts);
+        $points = [$pts[0]];
+        for ($i = 0; $i < $n - 1; $i++) {
+            [$x0, $y0] = $pts[$i];
+            [$x1, $y1] = $pts[$i + 1];
+            $h = ($x1 - $x0) / 3;
+            $c0 = $y0 + $h * $tangents[$i];
+            $c1 = $y1 - $h * $tangents[$i + 1];
+            $steps = max(1, (int) ceil(($x1 - $x0) / 4));
+            for ($k = 1; $k < $steps; $k++) {
+                $t = $k / $steps;
+                $u = 1 - $t;
+                $points[] = [
+                    $x0 + ($x1 - $x0) * $t,
+                    $u ** 3 * $y0 + 3 * $u * $u * $t * $c0 + 3 * $u * $t * $t * $c1 + $t ** 3 * $y1,
+                ];
+            }
+            $points[] = $pts[$i + 1];
+        }
+
+        return $points;
+    }
+
+    /**
+     * Whether the straight line between two points touches a rectangle.
+     *
+     * @param array{0: float, 1: float} $a
+     * @param array{0: float, 1: float} $b
+     */
+    public static function segmentTouches(array $a, array $b, float $left, float $top, float $right, float $bottom): bool
+    {
+        // Liang-Barsky: keep the part of the segment that is inside each side in turn.
+        $from = 0.0;
+        $to = 1.0;
+        foreach ([[$a[0], $b[0] - $a[0], $left, $right], [$a[1], $b[1] - $a[1], $top, $bottom]] as [$start, $delta, $low, $high]) {
+            if (abs($delta) < 1e-9) {
+                if ($start < $low || $start > $high) {
+                    return false;
+                }
+                continue;
+            }
+            $t0 = ($low - $start) / $delta;
+            $t1 = ($high - $start) / $delta;
+            $from = max($from, min($t0, $t1));
+            $to = min($to, max($t0, $t1));
+            if ($from > $to) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Slope of the smooth curve at each point of a run of at least three points.
+     *
+     * @param list<array{0: float, 1: float}> $pts
+     * @return list<float>
+     */
+    private static function tangents(array $pts): array
+    {
+        $n = count($pts);
         $slopes = [];
         for ($i = 0; $i < $n - 1; $i++) {
             $dx = $pts[$i + 1][0] - $pts[$i][0];
@@ -122,6 +189,19 @@ final class Svg
             }
         }
 
+        return $tangents;
+    }
+
+    /** @param list<array{0: float, 1: float}> $pts */
+    private static function smoothRun(array $pts): string
+    {
+        $n = count($pts);
+        $d = 'M' . self::n($pts[0][0]) . ' ' . self::n($pts[0][1]);
+        if ($n < 3) {
+            return $n === 2 ? $d . 'L' . self::n($pts[1][0]) . ' ' . self::n($pts[1][1]) : $d;
+        }
+
+        $tangents = self::tangents($pts);
         for ($i = 0; $i < $n - 1; $i++) {
             [$x0, $y0] = $pts[$i];
             [$x1, $y1] = $pts[$i + 1];

@@ -9,12 +9,14 @@ require __DIR__ . '/../autoload.php';
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\Internal\NiceScale;
+use PoorSwiss\Charts\Internal\Svg;
 use PoorSwiss\Charts\Internal\TextMetrics;
 use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
 use PoorSwiss\Charts\SecondAxis;
 use PoorSwiss\Charts\TimeAxis;
+use PoorSwiss\Charts\WatermarkCorner;
 
 $failures = 0;
 $count = 0;
@@ -288,6 +290,60 @@ check('custom png watermark', str_contains($svg, 'href="data:image/png;base64,')
 throws('missing watermark file', fn () => new LineChartOptions(watermark: '/nope/logo.svg'));
 throws('watermark opacity out of range', fn () => new LineChartOptions(watermarkOpacity: 1.5));
 throws('watermark of unknown type', fn () => chart(['options' => new LineChartOptions(watermark: __FILE__)])->render());
+
+// Watermark corner: found automatically, or chosen.
+/** @param list<list<int|float|null>> $series */
+function corner(array $series, mixed ...$options): string
+{
+    $svg = chart([
+        'legends' => array_slice(['A', 'B', 'C', 'D'], 0, count($series)),
+        'xLabels' => range(1, count($series[0])),
+        'series' => $series,
+        'options' => new LineChartOptions(...$options),
+    ])->render();
+    preg_match('/class="wm" x="([^"]+)" y="([^"]+)" [^>]*preserveAspectRatio="xM(in|ax)YM(in|ax) meet"/', $svg, $m);
+    // The position must agree with the alignment inside the box.
+    $left = (float) $m[1] < 300;
+    $top = (float) $m[2] < 250;
+
+    return $left === ($m[3] === 'in') && $top === ($m[4] === 'in') ? ($top ? 'top ' : 'bottom ') . ($left ? 'left' : 'right') : 'inconsistent';
+}
+
+$high = [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9];
+$fall = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+$rise = array_reverse($fall);
+$low = array_fill(0, 11, 0.7);
+$peak = [5, 5, 5, 5, 5, 10, 5, 5, 5, 5, 5];
+check('watermark stays bottom right when free', corner([$high]) === 'bottom right');
+check('watermark avoids a falling line', corner([$fall]) === 'bottom left');
+check('watermark goes top right', corner([$low, [10, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1]]) === 'top right');
+check('watermark goes top left', corner([$low, $rise]) === 'top left');
+check('watermark falls back to bottom right', corner([$rise, $fall]) === 'bottom right');
+check('watermark ignores gaps', corner([[10, 9, 8, 7, 6, 5, null, null, null, null, null]]) === 'bottom right');
+check('watermark avoids an isolated point', corner([[9, 9, 9, 9, null, null, null, null, 0.7, null, null]]) === 'bottom left');
+check('watermark avoids a segment between two far points', corner([[10, 0]]) === 'bottom left');
+check('watermark avoids the highlighted line', corner([array_fill(0, 11, 5), $peak], highlightY: 0.7) === 'top right');
+check('watermark ignores what is cut off by yMin', corner([$fall], yMin: 9.0, yMax: 10.0) === 'bottom right');
+check('watermark works with smooth lines', corner([$fall], smooth: true) === 'bottom left');
+check('watermark corner can be chosen', corner([$fall], watermarkCorner: WatermarkCorner::BottomRight) === 'bottom right'
+    && corner([$high], watermarkCorner: WatermarkCorner::BottomLeft) === 'bottom left'
+    && corner([$high], watermarkCorner: WatermarkCorner::TopRight) === 'top right'
+    && corner([$high], watermarkCorner: WatermarkCorner::TopLeft) === 'top left');
+// This line passes under a wide logo but beside a square one.
+$square = sys_get_temp_dir() . '/wm-' . bin2hex(random_bytes(4)) . '.svg';
+file_put_contents($square, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>');
+$dip = [9, 9, 9, 9, 9, 9, 9, 0.7, 9, 9, 9];
+check('watermark uses the real image shape', corner([$dip]) === 'bottom left' && corner([$dip], watermark: $square) === 'bottom right');
+@unlink($square);
+
+// Smooth points lie on the drawn curve: they pass through the data and never overshoot.
+$pts = [[0.0, 0.0], [30.0, 50.0], [60.0, 50.0], [90.0, 10.0]];
+$curve = Svg::smoothPoints($pts);
+check('smooth points keep the data points', array_filter($pts, fn (array $p): bool => !in_array($p, $curve, true)) === []);
+check('smooth points never overshoot', max(array_column($curve, 1)) <= 50.0 + 1e-9 && min(array_column($curve, 1)) >= 0.0);
+check('segment crossing a box', Svg::segmentTouches([0, 0], [10, 10], 4, 4, 6, 6));
+check('segment passing beside a box', !Svg::segmentTouches([0, 0], [10, 10], 6, 1, 8, 3));
+check('segment ending before a box', !Svg::segmentTouches([0, 0], [3, 3], 4, 4, 6, 6));
 
 // ---- Time axis
 /** @param list<int|string> $timestamps */
