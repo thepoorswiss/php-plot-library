@@ -95,6 +95,21 @@ final class LineChart
             throw new \InvalidArgumentException('Not enough darkColors for the number of series.');
         }
 
+        if ($this->options->secondAxis !== null) {
+            foreach ($this->options->secondAxis->series as $s) {
+                if ($s >= count($series)) {
+                    throw new \InvalidArgumentException(sprintf(
+                        'The second axis uses series #%d but the last series is #%d (the first one is #0).',
+                        $s,
+                        count($series) - 1,
+                    ));
+                }
+            }
+            if (count($this->options->secondAxis->series) === count($series)) {
+                throw new \InvalidArgumentException('At least one series must stay on the left axis.');
+            }
+        }
+
         foreach ($legends as $i => $legend) {
             if (!is_string($legend) && !is_int($legend) && !is_float($legend)) {
                 throw new \InvalidArgumentException(sprintf('Legend #%d must be a string.', $i));
@@ -320,15 +335,8 @@ final class LineChart
         $plotHeight = $plotBottom - $plotTop;
 
         // ---------- Y scale ----------
-        [$dataMin, $dataMax] = $this->dataRange();
-        if ($o->beginAtZero) {
-            if ($dataMin > 0) {
-                $dataMin = 0.0;
-            }
-            if ($dataMax < 0) {
-                $dataMax = 0.0;
-            }
-        }
+        $second = $o->secondAxis;
+        [$dataMin, $dataMax] = $this->dataRange(false, $o->beginAtZero);
         if ($o->highlightY !== null) {
             $dataMin = min($dataMin, $o->highlightY);
             $dataMax = max($dataMax, $o->highlightY);
@@ -348,6 +356,16 @@ final class LineChart
         $tickLabels = [];
         foreach ($scale->ticks as $tick) {
             $tickLabels[] = $this->formatAxis($tick, $scale->decimals, $maxAbs);
+        }
+
+        $rightScale = null;
+        $rightLabels = [];
+        if ($second !== null) {
+            $rightScale = $this->rightScale($second, $scale, $targetTicks);
+            $rightMaxAbs = max(abs($rightScale->min), abs($rightScale->max));
+            foreach ($rightScale->ticks as $tick) {
+                $rightLabels[] = $this->formatAxis($tick, $rightScale->decimals, $rightMaxAbs, true);
+            }
         }
 
         // The highlighted value, unless yMin or yMax leaves it out of the plot.
@@ -375,7 +393,8 @@ final class LineChart
         $lastXLabelHalf = $this->timeScale === null ? TextMetrics::width($this->xLabels[$n - 1], $axisSize) / 2 : 0.0;
 
         // The Y title is drawn rotated, reading bottom to top, in a column left of the tick labels.
-        $yTitleReserve = $this->yTitle !== '' ? $axisSize + 12 : 0.0;
+        // With two axes, the same columns also show which series each axis is for.
+        $yTitleReserve = $this->yTitle !== '' || $second !== null ? $axisSize + 12 : 0.0;
         $plotLeft = $pad + $yTitleReserve + max($yLabelWidth + 10, $firstXLabelHalf - 4);
 
         $endLabels = $this->endLabelTexts();
@@ -388,6 +407,13 @@ final class LineChart
             // Labels would squash the graph: the legend and tooltips carry them instead.
             $endLabels = [];
             $rightReserve = 0.0;
+        }
+        if ($second !== null) {
+            $rightLabelWidth = 0.0;
+            foreach ($rightLabels as $label) {
+                $rightLabelWidth = max($rightLabelWidth, TextMetrics::width($label, $axisSize));
+            }
+            $rightReserve = $rightLabelWidth + 10 + $axisSize + 12;
         }
         $plotRight = $W - $pad - max($rightReserve, $lastXLabelHalf - 4, 6);
 
@@ -413,13 +439,17 @@ final class LineChart
             }
         }
         $plotWidth = $plotRight - $plotLeft;
+        if ($second !== null && $plotWidth < 40) {
+            throw new \InvalidArgumentException('The graph is too narrow for two Y axes. Increase width or shorten the values with compactAxis.');
+        }
 
         $xAt = match (true) {
             $n === 1 => static fn (int $i): float => ($plotLeft + $plotRight) / 2,
             $this->timeScale !== null => fn (int $i): float => $plotLeft + $this->timeScale->position($this->timestamps[$i]) * $plotWidth,
             default => static fn (int $i): float => $plotLeft + $i * $plotWidth / ($n - 1),
         };
-        $yAt = static fn (float $v): float => $plotBottom - ($v - $scale->min) / ($scale->max - $scale->min) * $plotHeight;
+        $yOn = static fn (NiceScale $on, float $v): float => $plotBottom - ($v - $on->min) / ($on->max - $on->min) * $plotHeight;
+        $yAt = static fn (float $v): float => $yOn($scale, $v);
 
         // ---------- Grid and Y axis ----------
         $gridSvg = '';
@@ -476,8 +506,40 @@ final class LineChart
             );
         }
 
+        if ($rightScale !== null) {
+            foreach ($rightScale->ticks as $i => $tick) {
+                $ty = $yOn($rightScale, $tick);
+                $onGrid = false;
+                foreach ($scale->ticks as $leftTick) {
+                    $onGrid = $onGrid || abs($yAt($leftTick) - $ty) < 0.5;
+                }
+                if (!$onGrid) {
+                    // No grid line leads to this label: a mark shows its exact height.
+                    $gridSvg .= sprintf(
+                        '<line class="base" x1="%s" y1="%2$s" x2="%3$s" y2="%2$s" stroke="%4$s" stroke-width="1" shape-rendering="crispEdges"/>',
+                        Svg::n($plotRight),
+                        Svg::n($ty),
+                        Svg::n($plotRight + 5),
+                        $theme->baseline,
+                    );
+                }
+                $gridSvg .= sprintf(
+                    '<text class="t2" x="%s" y="%s" dy="0.32em" font-size="%s" fill="%s">%s</text>',
+                    Svg::n($plotRight + 10),
+                    Svg::n($ty),
+                    Svg::n($axisSize),
+                    $theme->textSecondary,
+                    Svg::esc($rightLabels[$i]),
+                );
+            }
+        }
+
         $yTitleSvg = '';
-        if ($this->yTitle !== '') {
+        if ($second !== null) {
+            $middle = ($plotTop + $plotBottom) / 2;
+            $yTitleSvg = $this->keyedAxisTitle($this->yTitle, false, $pad + $axisSize * 0.8, $middle, $axisSize, $theme)
+                . $this->keyedAxisTitle($second->title, true, $W - $pad - $axisSize * 0.2, $middle, $axisSize, $theme);
+        } elseif ($this->yTitle !== '') {
             $yTitleX = $pad + $axisSize * 0.8;
             $yTitleY = ($plotTop + $plotBottom) / 2;
             $yTitleSvg = sprintf(
@@ -551,8 +613,9 @@ final class LineChart
         $points = [];
         foreach ($this->series as $s => $values) {
             $row = [];
+            $on = $rightScale !== null && $this->isOnRight($s) ? $rightScale : $scale;
             foreach ($values as $i => $v) {
-                $row[] = $v === null ? null : [$xAt($i), $yAt($v)];
+                $row[] = $v === null ? null : [$xAt($i), $yOn($on, $v)];
             }
             $points[$s] = $row;
         }
@@ -561,9 +624,9 @@ final class LineChart
         $seriesSvg = sprintf('<g clip-path="url(#%s)">', $clipId);
 
         if ($o->area) {
-            $baseValue = min(max(0.0, $scale->min), $scale->max);
-            $baseY = $yAt($baseValue);
             foreach ($points as $s => $row) {
+                $on = $rightScale !== null && $this->isOnRight($s) ? $rightScale : $scale;
+                $baseY = $yOn($on, min(max(0.0, $on->min), $on->max));
                 foreach (Svg::runs($row) as $run) {
                     if (count($run) < 2) {
                         continue;
@@ -692,12 +755,24 @@ final class LineChart
 
     // =====================================================================
 
-    /** @return array{0: float, 1: float} */
-    private function dataRange(): array
+    private function isOnRight(int $s): bool
+    {
+        return in_array($s, $this->options->secondAxis->series ?? [], true);
+    }
+
+    /**
+     * Lowest and highest value of the series on one axis.
+     *
+     * @return array{0: float, 1: float}
+     */
+    private function dataRange(bool $right, bool $beginAtZero): array
     {
         $min = INF;
         $max = -INF;
-        foreach ($this->series as $values) {
+        foreach ($this->series as $s => $values) {
+            if ($this->isOnRight($s) !== $right) {
+                continue;
+            }
             foreach ($values as $v) {
                 if ($v !== null) {
                     $min = min($min, $v);
@@ -706,37 +781,116 @@ final class LineChart
             }
         }
 
+        if ($min > $max) {
+            return [0.0, 1.0]; // every value on this axis is a gap
+        }
+        if ($beginAtZero) {
+            $min = min($min, 0.0);
+            $max = max($max, 0.0);
+        }
+
         return [$min, $max];
     }
 
-    private function formatValue(float $value): string
+    private function rightScale(SecondAxis $axis, NiceScale $left, int $targetTicks): NiceScale
     {
-        if ($this->options->formatter !== null) {
-            return (string) ($this->options->formatter)($value);
+        [$min, $max] = $this->dataRange(true, $axis->beginAtZero);
+        if ($axis->yMin !== null) {
+            $min = $axis->yMin;
+            if ($axis->yMax === null && $max < $min) {
+                $max = $min; // every value is below the forced minimum
+            }
+        }
+        $scale = null;
+        if ($axis->yMax === null) {
+            $scale = NiceScale::matching($left, $min, $max, $axis->yMin !== null);
+        } else {
+            $max = $axis->yMax;
         }
 
-        return $this->options->numberFormat->format($value);
+        return $scale ?? NiceScale::compute($min, $max, $targetTicks, $axis->yMin !== null, $axis->yMax !== null);
     }
 
-    private function formatAxis(float $value, int $stepDecimals, float $maxAbs): string
+    /**
+     * Rotated axis title after one color key per series on that axis, so readers can
+     * tell which line to read on which side.
+     */
+    private function keyedAxisTitle(string $title, bool $right, float $x, float $middle, float $size, Theme $theme): string
     {
-        if ($this->options->formatter !== null) {
-            return (string) ($this->options->formatter)($value);
+        $keyLength = 15.0;
+        $gap = 6.0;
+        $keys = array_values(array_filter(array_keys($this->series), fn (int $s): bool => $this->isOnRight($s) === $right));
+        $length = count($keys) * ($keyLength + $gap) - $gap;
+        if ($title !== '') {
+            $length += $gap + TextMetrics::width($title, $size, true);
         }
 
-        return $this->options->numberFormat->formatAxis($value, $stepDecimals, $maxAbs);
+        $svg = '';
+        $y = $middle + $length / 2; // drawn bottom to top, like the text
+        foreach ($keys as $s) {
+            $svg .= sprintf(
+                '<line class="s%1$d" x1="%2$s" y1="%3$s" x2="%2$s" y2="%4$s" stroke="%5$s" stroke-width="3" stroke-linecap="round"/>',
+                $s,
+                Svg::n($x - $size * 0.35),
+                Svg::n($y - 1.5),
+                Svg::n($y - $keyLength + 1.5),
+                $theme->series[$s],
+            );
+            $y -= $keyLength + $gap;
+        }
+        if ($title !== '') {
+            $svg .= sprintf(
+                '<text class="tt" x="%1$s" y="%2$s" transform="rotate(-90 %1$s %2$s)" font-size="%3$s" font-weight="600" fill="%4$s">%5$s</text>',
+                Svg::n($x),
+                Svg::n($y),
+                Svg::n($size),
+                $theme->titles,
+                Svg::esc($title),
+            );
+        }
+
+        return $svg;
+    }
+
+    /**
+     * What writes the values of one axis: the right axis falls back to the left one's settings.
+     *
+     * @return array{0: NumberFormat, 1: \Closure|null}
+     */
+    private function format(bool $right): array
+    {
+        $axis = $right ? $this->options->secondAxis : null;
+        if ($axis !== null && ($axis->numberFormat !== null || $axis->formatter !== null)) {
+            return [$axis->numberFormat ?? $this->options->numberFormat, $axis->formatter];
+        }
+
+        return [$this->options->numberFormat, $this->options->formatter];
+    }
+
+    private function formatValue(float $value, int $s): string
+    {
+        [$numberFormat, $formatter] = $this->format($this->isOnRight($s));
+
+        return $formatter !== null ? (string) $formatter($value) : $numberFormat->format($value);
+    }
+
+    private function formatAxis(float $value, int $stepDecimals, float $maxAbs, bool $right = false): string
+    {
+        [$numberFormat, $formatter] = $this->format($right);
+
+        return $formatter !== null ? (string) $formatter($value) : $numberFormat->formatAxis($value, $stepDecimals, $maxAbs);
     }
 
     /**
      * Text of each end label, keyed by series index. Only series that have a value
-     * at the last x position get one.
+     * at the last x position get one. None with a second axis: its labels are there.
      *
      * @return array<int, string>
      */
     private function endLabelTexts(): array
     {
         $mode = $this->options->endLabels;
-        if ($mode === EndLabels::None) {
+        if ($mode === EndLabels::None || $this->options->secondAxis !== null) {
             return [];
         }
         $last = count($this->xLabels) - 1;
@@ -747,9 +901,9 @@ final class LineChart
                 continue;
             }
             $texts[$s] = match ($mode) {
-                EndLabels::Value => $this->formatValue($v),
+                EndLabels::Value => $this->formatValue($v, $s),
                 EndLabels::Name => $this->legends[$s],
-                EndLabels::NameAndValue => $this->legends[$s] . ' ' . $this->formatValue($v),
+                EndLabels::NameAndValue => $this->legends[$s] . ' ' . $this->formatValue($v, $s),
             };
         }
 
@@ -846,7 +1000,7 @@ final class LineChart
             $rows = [];
             $valueWidth = 0.0;
             foreach ($this->series as $s => $values) {
-                $text = $values[$i] === null ? '–' : $this->formatValue($values[$i]);
+                $text = $values[$i] === null ? '–' : $this->formatValue($values[$i], $s);
                 $rows[] = [$s, $text];
                 $valueWidth = max($valueWidth, TextMetrics::width($text, $size, true));
             }
@@ -1057,6 +1211,9 @@ final class LineChart
         if ($this->timestamps !== []) {
             $data[] = $this->timestamps;
         }
+        if ($this->options->secondAxis !== null) {
+            $data[] = $this->options->secondAxis->series;
+        }
 
         return 'lc-' . hash('crc32b', serialize($data));
     }
@@ -1082,7 +1239,7 @@ final class LineChart
                 }
             }
             if ($first !== null) {
-                $parts[] = sprintf('%s goes from %s to %s', $this->legends[$s], $this->formatValue($first), $this->formatValue($last));
+                $parts[] = sprintf('%s goes from %s to %s', $this->legends[$s], $this->formatValue($first, $s), $this->formatValue($last, $s));
             }
         }
 
