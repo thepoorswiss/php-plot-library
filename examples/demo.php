@@ -9,6 +9,7 @@ use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
+use PoorSwiss\Charts\SecondAxis;
 use PoorSwiss\Charts\TimeAxis;
 
 $out = __DIR__ . '/output';
@@ -148,5 +149,39 @@ $worst = static fn (float $start, float $end, float $speed): array => array_map(
         highlightY: 0,
     ),
 ))->save("$out/highlight-zero.svg");
+
+// 8. Two Y axes: what is left after 30 years of retirement, against the stock market at the start.
+// The market is a seeded random walk; both series are logarithms, as they grow exponentially.
+mt_srand(29);
+$returns = $market = [];
+$level = 0.0;
+for ($i = 0; $i < 12 * 154; $i++) {
+    $trend = 0.0055 + 0.0085 * sin($i / 38) + 0.004 * sin($i / 97);
+    $returns[] = $trend + 0.035 * (mt_rand() / mt_getrandmax() + mt_rand() / mt_getrandmax() - 1);
+    $market[] = $level += $returns[$i];
+}
+$times = $left = $stocks = [];
+for ($start = 0; $start < 12 * 124; $start++) {
+    $portfolio = 1000.0;
+    for ($i = $start; $i < $start + 360 && $portfolio > 0; $i++) {
+        $portfolio = ($portfolio - 1000 * 0.04 / 12) * exp($returns[$i]);
+    }
+    $times[] = gmmktime(0, 0, 0, 1 + $start, 1, 1871);
+    $left[] = $portfolio >= 1 ? round(log($portfolio), 2) : 0;
+    $stocks[] = round(5 + $market[$start], 2);
+}
+(new LineChart(
+    title: 'Best times to retire early (30 years) vs stock market (made-up data)',
+    xTitle: 'Retirement date',
+    yTitle: 'Money left after 30 years (log)',
+    legends: ['Money left after 30 years', 'US stocks'],
+    xLabels: $times,
+    series: [$left, $stocks],
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 1),
+        timeAxis: new TimeAxis(tooltipFormat: 'M Y', timeZone: 'UTC'),
+        secondAxis: new SecondAxis(series: [1], title: 'Stock market value (log)', beginAtZero: false),
+    ),
+))->save("$out/second-axis.svg");
 
 echo "Wrote graphs to $out\n";

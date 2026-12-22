@@ -65,6 +65,56 @@ final readonly class NiceScale
     }
 
     /**
+     * A scale for a second axis whose ticks sit at the same heights as $other's, so both
+     * axes share one set of grid lines. null when no round step does that.
+     */
+    public static function matching(self $other, float $dataMin, float $dataMax, bool $fixedMin = false): ?self
+    {
+        $count = count($other->ticks);
+        if ($count < 2 || abs($other->ticks[0] - $other->min) > $other->step * 1e-6) {
+            return null;
+        }
+        if ($dataMax - $dataMin < 1e-12) {
+            $pad = abs($dataMax) > 1e-12 ? abs($dataMax) * 0.1 : 1.0;
+            if (!$fixedMin) {
+                $dataMin = $dataMin >= 0 && $dataMin - $pad < 0 ? 0.0 : $dataMin - $pad;
+            }
+            $dataMax += $pad;
+        }
+
+        $steps = ($other->max - $other->min) / $other->step; // not whole when yMax is forced
+        $smallest = ($dataMax - $dataMin) / $steps;
+        $exponent = floor(log10($smallest));
+        foreach ([$exponent, $exponent + 1] as $e) {
+            foreach ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8] as $f) {
+                $step = $f * 10 ** $e;
+                $min = floor($dataMin / $step + 1e-9) * $step;
+                if ($min + $steps * $step < $dataMax - $step * 1e-9) {
+                    continue;
+                }
+                if ($fixedMin && abs($min - $dataMin) > $step * 1e-6) {
+                    continue;
+                }
+                if ($step > $smallest * 3) {
+                    return null; // it would flatten the lines
+                }
+                $decimals = 0;
+                while ($decimals < 10 && abs(round($step, $decimals) - $step) > $step * 1e-9) {
+                    $decimals++;
+                }
+                $ticks = [];
+                for ($i = 0; $i < $count; $i++) {
+                    $ticks[] = round($min + $i * $step, $decimals + 2) + 0.0;
+                }
+
+                return new self($min, $min + $steps * $step, $step, $ticks, $decimals);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * With a forced minimum, prefer a round step that the minimum is a multiple of,
      * so the bottom of the axis gets a label. Falls back to $step when none fits.
      */

@@ -45,6 +45,9 @@ final readonly class LineChartOptions
      * @param float|null $highlightY Draw a stronger horizontal line at this Y value, for example 0 to show where
      *                               returns turn negative. The Y axis stretches to include it, unless $yMin or
      *                               $yMax leaves it out: then it is not drawn. null: no line.
+     * @param SecondAxis|null $secondAxis Draw some of the series on a second Y axis, on the right. $beginAtZero, $yMin,
+     *                                    $yMax and $highlightY then only apply to the left axis, and $endLabels are
+     *                                    not drawn: the right axis takes their place. null: one axis for all series.
      */
     public function __construct(
         public int $width = 1024,
@@ -72,6 +75,7 @@ final readonly class LineChartOptions
         public float $watermarkOpacity = 0.18,
         public ?TimeAxis $timeAxis = null,
         public ?float $highlightY = null,
+        public ?SecondAxis $secondAxis = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 

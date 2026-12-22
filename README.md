@@ -75,6 +75,42 @@ $chart = new LineChart(
 
 ![Time axis over a century](examples/previews/time-axis-century.png)
 
+## Second Y axis
+
+When two series have very different scales, give one of them its own axis on the right:
+
+```php
+use PoorSwiss\Charts\{LineChart, LineChartOptions, SecondAxis};
+
+$chart = new LineChart(
+    title:   'Best times to retire early (30 years) vs stock market',
+    xTitle:  'Retirement date',
+    yTitle:  'Money left after 30 years',        // left axis
+    legends: ['Money left', 'US stocks'],
+    xLabels: $dates,
+    series:  [$moneyLeft, $stocks],
+    options: new LineChartOptions(
+        secondAxis: new SecondAxis(series: [1], title: 'Stock market value'), // 0 is the first series, 1 the second
+    ),
+);
+```
+
+![Two Y axes](examples/previews/second-axis.png)
+
+- A color key next to each axis title shows which lines belong to it.
+- Both axes share the same grid lines. When no round step allows that (mostly with a forced `yMin` or `yMax`), the right axis gets small marks at its own values.
+- There are no end labels, as the right axis takes their place.
+- `beginAtZero`, `yMin`, `yMax` and `highlightY` in `LineChartOptions` only apply to the left axis.
+- The height at which the two lines cross means nothing: it depends on the two scales. Compare their shapes instead.
+
+| `SecondAxis` setting | Default | What it does |
+|---|---|---|
+| `series` | required | Positions of the series on the right axis, such as `[1]` or `[1, 2]`. At least one must stay on the left. |
+| `title` | none | Title of the right axis. |
+| `numberFormat`, `formatter` | same as left | How its values are written, on the axis and in tooltips. |
+| `beginAtZero` | true | The right axis starts at 0. Set false to zoom on the data range. |
+| `yMin`, `yMax` | null | Force the range of the right axis. |
+
 ## Warnings
 
 `$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
@@ -121,6 +157,7 @@ new LineChart(..., options: new LineChartOptions(
 | `description` | generated | Screen reader text. By default it describes each series' start and end values. |
 | `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in the bottom right corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
 | `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
+| `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
 | `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
 | `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
 
@@ -133,6 +170,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 107 checks, no PHPUnit needed
-php examples/demo.php    # writes 7 sample graphs to examples/output/
+php tests/run.php        # 134 checks, no PHPUnit needed
+php examples/demo.php    # writes 8 sample graphs to examples/output/
 ```

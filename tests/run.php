@@ -13,6 +13,7 @@ use PoorSwiss\Charts\Internal\TextMetrics;
 use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
+use PoorSwiss\Charts\SecondAxis;
 use PoorSwiss\Charts\TimeAxis;
 
 $failures = 0;
@@ -363,6 +364,73 @@ check('highlight outside yMin is not drawn', !str_contains($hl([[50, 52, 53], [5
 check('highlight -0.0', !str_contains($hl($mixed, highlightY: -0.0), '>-0<'));
 check('highlight follows dark mode', str_contains($hl($mixed, highlightY: 0, colorScheme: ColorScheme::Auto), ' .hl{stroke:#9c9c9c}'));
 throws('highlight NaN', fn () => new LineChartOptions(highlightY: NAN));
+
+// ---- Second Y axis
+$dual = static fn (array $series, SecondAxis $axis, mixed ...$options): string
+    => chart(['series' => $series, 'options' => new LineChartOptions(...$options, secondAxis: $axis)])->render();
+$rightLabels = static function (string $svg): array {
+    preg_match_all('/<text class="t2" x="[^"]+" y="([^"]+)" dy="0.32em" font-size="14" fill="[^"]+">([^<]*)</', explode('class="hover"', $svg)[0], $m);
+    return array_combine($m[2], $m[1]);
+};
+$leftLabels = static function (string $svg): array {
+    preg_match_all('/<text class="t2" x="[^"]+" y="([^"]+)" dy="0.32em" text-anchor="end"[^>]*>([^<]*)</', $svg, $m);
+    return array_combine($m[2], $m[1]);
+};
+$lineY = static function (string $svg, int $s): array {
+    preg_match('/class="s' . $s . '" d="([^"]+)"/', $svg, $m);
+    preg_match_all('/[ML][\d.]+ ([\d.]+)/', $m[1], $y);
+    return array_map(floatval(...), $y[1]);
+};
+$far = [[1, 2, 3], [1000, 3000, 2000]];
+$svg = $dual($far, new SecondAxis([1], 'Right <title>', new NumberFormat(suffix: ' pts')));
+check('second axis is valid xml with its title', parses($svg) && str_contains($svg, '>Right &lt;title&gt;</text>') && str_contains($svg, '>Y</text>'));
+$right = $rightLabels($svg);
+check('second axis labels use its own format', isset($right['0 pts'], $right['3,000 pts']));
+check('both axes share the grid lines', array_values($right) === array_values($leftLabels($svg)) && count($right) >= 3);
+check('series are placed on their own axis', abs($lineY($svg, 0)[2] - (float) $leftLabels($svg)['3']) < 0.02
+    && abs($lineY($svg, 1)[1] - (float) $right['3,000 pts']) < 0.02);
+check('tooltip uses the format of each axis', str_contains($svg, '>2,000 pts</text>') && str_contains($svg, 'B goes from 1,000 pts to 2,000 pts') && str_contains($svg, 'A goes from 1 to 3;'));
+check('no end labels with a second axis', !str_contains($dual($far, new SecondAxis([1]), endLabels: EndLabels::NameAndValue), '>A 3</text>'));
+check('no second axis by default', $rightLabels(chart()->render()) === []);
+$svg = $dual($far, new SecondAxis([1]), numberFormat: new NumberFormat(prefix: 'CHF '));
+check('second axis defaults to the left format', isset($rightLabels($svg)['CHF 3,000']));
+$svg = $dual($far, new SecondAxis([1], formatter: fn (float $v): string => "r$v"), formatter: fn (float $v): string => "l$v");
+check('second axis formatter', isset($rightLabels($svg)['r3000'], $leftLabels($svg)['l3']));
+$svg = $dual([[1, 2, 3], [52, 55, 58]], new SecondAxis([1], yMin: 50));
+check('second axis yMin is the bottom, on the grid', array_key_first($rightLabels($svg)) === 50 && array_values($rightLabels($svg)) === array_values($leftLabels($svg)));
+$svg = $dual([[1, 2, 3], [52, 55, 58]], new SecondAxis([1], yMin: 50, yMax: 60));
+check('second axis yMin and yMax', array_key_first($rightLabels($svg)) === 50 && array_key_last($rightLabels($svg)) === 60);
+check('all gaps on the second axis', parses($dual([[1, 2, 3], [null, null, null]], new SecondAxis([1]))));
+check('all gaps on the left axis', parses($dual([[null, null, null], [1, 2, 3]], new SecondAxis([1]))));
+check('second axis can take the first series', isset($rightLabels($dual([[1000, 3000, 2000], [1, 2, 3]], new SecondAxis([0])))['3,000']));
+
+// Any pair of ranges: every value stays inside the plot, and a shared grid is really shared.
+$bad = [];
+$ranges = [[0, 1], [5, 5], [0, 0], [-18.1, 26.6], [-90, -20], [6.9, 15.8], [0.001, 0.004], [98000, 101000], [3, 4.2e7]];
+foreach ($ranges as [$a, $b]) {
+    foreach ($ranges as [$c, $d]) {
+        foreach ([true, false] as $zero) {
+            $svg = $dual([[$a, $b, $a], [$c, $d, $c]], new SecondAxis([1], beginAtZero: $zero, numberFormat: new NumberFormat(decimals: 3)), numberFormat: new NumberFormat(decimals: 3));
+            $grid = array_values($leftLabels($svg));
+            foreach ([0, 1] as $s) {
+                $ys = $lineY($svg, $s);
+                if (max($ys) > (float) $grid[0] + 0.02 || min($ys) < (float) end($grid) - 0.02) {
+                    $bad[] = "$a..$b / $c..$d: series $s leaves the plot";
+                }
+            }
+            if (array_values($rightLabels($svg)) !== $grid) {
+                $bad[] = "$a..$b / $c..$d: grid not shared";
+            }
+        }
+    }
+}
+check('axes fit any pair of ranges: ' . implode('; ', $bad), $bad === []);
+throws('second axis without series', fn () => new SecondAxis([]));
+throws('second axis with a legend name', fn () => new SecondAxis(['B']));
+throws('second axis with an unknown series', fn () => $dual($far, new SecondAxis([2])));
+throws('second axis with every series', fn () => $dual($far, new SecondAxis([0, 1])));
+throws('second axis yMin >= yMax', fn () => new SecondAxis([1], yMin: 5, yMax: 5));
+throws('second axis on a too narrow graph', fn () => $dual([[1e9, 1, 1], [1e9, 1, 1]], new SecondAxis([1]), width: 240));
 
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
