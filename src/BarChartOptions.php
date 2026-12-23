@@ -45,6 +45,8 @@ final readonly class BarChartOptions
      *                                              bar reaches, or the bottom right one when there is none.
      * @param bool $gradient Color the series along a gradient, from the first series to the last. $colors and
      *                       $darkColors, when given, are then the colors that the gradient goes through (2 or more).
+     * @param bool $phoneVersion Add a second drawing for phones to the file: a square with larger text. The file shows it
+     *                           when its frame is about square. For <iframe> and <object>, see the README.
      */
     public function __construct(
         int $width = 1024,
@@ -69,6 +71,7 @@ final readonly class BarChartOptions
         ?float $highlightY = null,
         ?WatermarkCorner $watermarkCorner = null,
         bool $gradient = false,
+        bool $phoneVersion = false,
     ) {
         $this->shared = new LineChartOptions(
             width: $width,
@@ -92,6 +95,7 @@ final readonly class BarChartOptions
             highlightY: $highlightY,
             watermarkCorner: $watermarkCorner,
             gradient: $gradient,
+            phoneVersion: $phoneVersion,
         );
     }
 }

@@ -756,6 +756,37 @@ check('no trace of the id placeholder', !str_contains($svg, "\0") && parses($svg
 preg_match_all('/url\(#([^)]+)\)/', $svg, $m);
 check('references lead to an element', $m[1] !== [] && array_filter($m[1], static fn (string $ref): bool => !str_contains($svg, "id=\"$ref\"")) === []);
 
+// ---- Phone version
+$file = static fn (array $overrides = [], mixed ...$options): string => chart($overrides + ['options' => new LineChartOptions(...['phoneVersion' => true] + $options)])->render();
+$boxes = static function (string $svg): array {
+    preg_match_all('/viewBox="0 0 (\d+) (\d+)"/', $svg, $m);
+
+    return array_map(static fn (string $w, string $h): string => "{$w}x$h", $m[1], $m[2]);
+};
+$svg = $file();
+check('phone version parses', parses($svg));
+check('phone version has both drawings', $boxes($svg) === ['1024x512', '400x400']);
+check('phone version switches between both shapes', str_contains($svg, '@media (max-aspect-ratio:1414/1000)'));
+preg_match_all('/\bid="([^"]+)"/', $svg, $m);
+check('phone version has no id twice', $m[1] === array_unique($m[1]));
+check('phone version is stable', $svg === $file());
+check('phone version is off by default', $boxes(chart()->render()) === ['1024x512']);
+check('phone version with an id', str_contains($file([], id: 'mine'), 'id="mine"') && str_contains($file([], id: 'mine'), 'id="mine-phone"'));
+check('no phone version of a tall graph', $boxes($file([], width: 400, height: 600)) === ['400x600']);
+$long = 'A legend that is a good bit too long for the width of a phone';
+$size = (int) $boxes($file(['legends' => [$long, 'B']]))[1];
+check('phone version makes room for long legends', $size > 400 && $size < 700);
+check('phone version of a time axis', parses($file(['xLabels' => [0, 86400, 172800]], timeAxis: new TimeAxis('UTC'))));
+$labels = ["CHF 1'000, 100 per month", "CHF 10'000, 500 per month", "CHF 50'000, 1'000 per month", "CHF 100'000, 2'000 per month", "CHF 250'000, 3'000 per month"];
+$svg = $bars([range(1, 5)], new BarChartOptions(phoneVersion: true, interactive: false), $labels)->render();
+$phone = substr($svg, (int) strpos($svg, '<g class="chart-phone">'));
+$phone = substr($phone, (int) strpos($phone, '</desc>'));
+check('phone version keeps the name of every bar', parses($svg) && substr_count($phone, '>CHF') === 5);
+$chart = @chart(['series' => [[1, 2, 3, 4], [3, 2, 1]], 'options' => new LineChartOptions(phoneVersion: true)]);
+$before = $chart->warnings();
+$chart->render();
+check('phone version does not repeat warnings', count($before) === 1 && $chart->warnings() === $before);
+
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
 $path = "$dir/out.svg";
