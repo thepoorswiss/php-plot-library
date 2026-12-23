@@ -245,7 +245,7 @@ new LineChart(..., options: new LineChartOptions(
 | `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
 | `annotations` | null | Words to write next to the points. See [Annotations](#annotations). |
 | `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
-| `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
+| `id` | derived from the drawing | Element id prefix. Graphs that look different get different ids, so they can share a page. Stable between runs, so files only change when the graph does. |
 
 ## Showing it in WordPress
 
@@ -256,6 +256,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 269 checks, no PHPUnit needed
+php tests/run.php        # 275 checks, no PHPUnit needed
 php examples/demo.php    # writes 12 sample graphs to examples/output/
 ```

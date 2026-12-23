@@ -725,6 +725,37 @@ check('bars follow dark mode', str_contains($svg, 'prefers-color-scheme: dark') 
 check('bars highlight a line, over the bars', strpos($svg, 'class="hl"') > strrpos($svg, '<path class="f1"'));
 check('bars without tooltips', !str_contains($svg, 'class="hover"'));
 
+// ---- Default ids
+$idOf = static function (LineChart|BarChart $chart): string {
+    preg_match('/<svg [^>]*?\bid="([^"]*)"/', $chart->render(), $m);
+
+    return $m[1] ?? '';
+};
+$with = static fn (mixed ...$options): string => $idOf(chart(['options' => new LineChartOptions(...$options)]));
+$ids = [
+    'default' => $with(),
+    'size' => $with(width: 400, height: 340),
+    'dark' => $with(colorScheme: ColorScheme::Dark),
+    'auto' => $with(colorScheme: ColorScheme::Auto),
+    'dark title, only used in dark mode' => $with(colorScheme: ColorScheme::Auto, darkTitleColor: '#ffffff'),
+    'colors' => $with(colors: ['#112233', '#445566']),
+    'gradient' => $with(gradient: true),
+    'smooth' => $with(smooth: true),
+    'range' => $with(yMin: 1),
+    'formatter' => $with(formatter: static fn (float $v): string => "$v CHF"),
+    'watermark' => $with(watermark: null),
+    'tooltips' => $with(interactive: false),
+    'axis title' => $idOf(chart(['xTitle' => 'Other'])),
+];
+check('graphs that differ have different ids', count(array_unique($ids)) === count($ids));
+check('default ids are valid', count(preg_grep('/^lc-[0-9a-f]{8}$/', $ids)) === count($ids));
+check('default ids are stable', $with() === $ids['default'] && $with(smooth: true) === $ids['smooth']);
+check('bar options change the id', $idOf($bars([[1, 2]], new BarChartOptions(valueLabels: true))) !== $idOf($bars([[1, 2]], new BarChartOptions(valueLabels: false))));
+$svg = chart(['options' => new LineChartOptions(colorScheme: ColorScheme::Auto)])->render();
+check('no trace of the id placeholder', !str_contains($svg, "\0") && parses($svg));
+preg_match_all('/url\(#([^)]+)\)/', $svg, $m);
+check('references lead to an element', $m[1] !== [] && array_filter($m[1], static fn (string $ref): bool => !str_contains($svg, "id=\"$ref\"")) === []);
+
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
 $path = "$dir/out.svg";
