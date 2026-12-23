@@ -54,6 +54,9 @@ final readonly class LineChartOptions
      *                              one per x label, in the same order, with null or '' for the points without any.
      *                              Or only the ones you need, by position: [1 => 'All-time high']. They go on the
      *                              first series that has a value there. null: none.
+     * @param bool $gradient Color the series along a gradient, from the first series to the last. Works with any number
+     *                       of series and suits series that go in order, such as 0% to 100% stocks. $colors and
+     *                       $darkColors, when given, are then the colors that the gradient goes through (2 or more).
      */
     public function __construct(
         public int $width = 1024,
@@ -84,6 +87,7 @@ final readonly class LineChartOptions
         public ?SecondAxis $secondAxis = null,
         public ?WatermarkCorner $watermarkCorner = null,
         public ?array $annotations = null,
+        public bool $gradient = false,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -108,6 +112,9 @@ final readonly class LineChartOptions
                     throw new \InvalidArgumentException('Colors must be hex strings like #257de0.');
                 }
             }
+        }
+        if ($gradient && (($colors !== null && count($colors) < 2) || ($darkColors !== null && count($darkColors) < 2))) {
+            throw new \InvalidArgumentException('A gradient needs at least 2 colors.');
         }
         if ($id !== null && preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $id) !== 1) {
             throw new \InvalidArgumentException('id must start with a letter and contain only letters, digits, - and _.');

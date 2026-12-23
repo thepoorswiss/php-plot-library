@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PoorSwiss\Charts;
 
 use PoorSwiss\Charts\Internal\AnnotationLayout;
+use PoorSwiss\Charts\Internal\Gradient;
 use PoorSwiss\Charts\Internal\NiceScale;
 use PoorSwiss\Charts\Internal\Svg;
 use PoorSwiss\Charts\Internal\TextMetrics;
@@ -27,6 +28,8 @@ final class LineChart
 {
     private const float LINE_WIDTH = 2.0;
     private const float POINT_RADIUS = 4.0;
+    /** Smallest distance between two end labels. */
+    private const float END_LABEL_GAP = 17.0;
     private const float HIGHLIGHT_WIDTH = 2.0;
     /** On a time axis, points closer than this (px) share one tooltip. */
     private const float MIN_TOOLTIP_SPACING = 2.0;
@@ -121,14 +124,14 @@ final class LineChart
         }
 
         $colorCount = count($this->options->colors ?? Theme::LIGHT_SERIES);
-        if (count($series) > $colorCount) {
+        if (!$this->options->gradient && count($series) > $colorCount) {
             throw new \InvalidArgumentException(sprintf(
-                'At most %d series are supported with the current colors; got %d. Pass more colors or split the graph.',
+                'At most %d series are supported with the current colors; got %d. Turn on the gradient option, pass more colors or split the graph.',
                 $colorCount,
                 count($series),
             ));
         }
-        if ($this->options->darkColors !== null && count($series) > count($this->options->darkColors)) {
+        if (!$this->options->gradient && $this->options->darkColors !== null && count($series) > count($this->options->darkColors)) {
             throw new \InvalidArgumentException('Not enough darkColors for the number of series.');
         }
 
@@ -326,8 +329,14 @@ final class LineChart
     public function render(): string
     {
         $o = $this->options;
-        $light = Theme::light($o->colors, $o->titleColor);
-        $dark = Theme::dark($o->darkColors ?? ($o->colors !== null ? $o->colors : null), $o->darkTitleColor);
+        $lightColors = $o->colors;
+        $darkColors = $o->darkColors ?? $o->colors;
+        if ($o->gradient) {
+            $lightColors = Gradient::pick(array_values($lightColors ?? Theme::LIGHT_GRADIENT), count($this->series));
+            $darkColors = Gradient::pick(array_values($darkColors ?? Theme::DARK_GRADIENT), count($this->series));
+        }
+        $light = Theme::light($lightColors, $o->titleColor);
+        $dark = Theme::dark($darkColors, $o->darkTitleColor);
         $theme = $o->colorScheme === ColorScheme::Dark ? $dark : $light;
 
         $W = (float) $o->width;
@@ -463,6 +472,10 @@ final class LineChart
         $plotLeft = $pad + $yTitleReserve + max($yLabelWidth + 10, $firstXLabelHalf - 4);
 
         $endLabels = $this->endLabelTexts();
+        if ((count($endLabels) - 1) * self::END_LABEL_GAP > $plotHeight + 6) {
+            // Too many to stack beside the plot without leaving it.
+            $endLabels = [];
+        }
         $endLabelWidth = 0.0;
         foreach ($endLabels as $text) {
             $endLabelWidth = max($endLabelWidth, TextMetrics::width($text, $axisSize, true));
@@ -747,7 +760,7 @@ final class LineChart
                     $endSvg .= $this->dot($s, $p[0], $p[1], self::POINT_RADIUS, $theme);
                 }
             }
-            $items = $this->spreadLabels($items, 17.0, $plotTop, $plotBottom);
+            $items = $this->spreadLabels($items, self::END_LABEL_GAP, $plotTop, $plotBottom);
             foreach ($items as $item) {
                 $labelX = $plotRight + 12;
                 if (abs($item['y'] - $item['lineY']) > 1.5) {
@@ -797,7 +810,7 @@ final class LineChart
 
         // ---------- Hover layer ----------
         $hoverSvg = $o->interactive
-            ? $this->hoverLayer($points, $xAt, $plotLeft, $plotRight, $plotTop, $plotBottom, $W, $theme, $id)
+            ? $this->hoverLayer($points, $xAt, $plotLeft, $plotRight, $plotTop, $plotBottom, $W, $H, $theme, $id)
             : '';
 
         // ---------- What the watermark should not cover ----------
@@ -1156,6 +1169,7 @@ final class LineChart
         float $plotTop,
         float $plotBottom,
         float $W,
+        float $H,
         Theme $theme,
         string $id,
     ): string {
@@ -1168,6 +1182,12 @@ final class LineChart
         foreach ($this->legends as $legend) {
             $nameWidth = max($nameWidth, TextMetrics::width($legend, $size));
         }
+
+        // With too many series to fit in one column, the tooltip continues in a second one, and so on.
+        $columnGap = 22.0;
+        $fitting = max(1, (int) floor(($H - 4 - $plotTop - $headerHeight - 6) / $rowHeight));
+        $columns = (int) ceil(count($this->series) / $fitting);
+        $perColumn = (int) ceil(count($this->series) / $columns);
 
         $shown = $this->tooltipPoints($xAt);
         $shownCount = count($shown);
@@ -1190,14 +1210,21 @@ final class LineChart
             }
             $header = $this->xLabels[$i];
             $headerWidth = TextMetrics::width($header, $size, true);
-            $tipWidth = max($headerWidth, 14 + $nameWidth + 18 + $valueWidth) + 2 * $padX;
-            $tipHeight = $headerHeight + count($rows) * $rowHeight + 6;
+            $columnWidth = 14 + $nameWidth + 18 + $valueWidth;
+            if ($columns === 1) {
+                $columnWidth = max($headerWidth, $columnWidth);
+            }
+            $tipWidth = max($headerWidth, $columns * $columnWidth + ($columns - 1) * $columnGap) + 2 * $padX;
+            $tipHeight = $headerHeight + $perColumn * $rowHeight + 6;
 
             $tipX = $x + 14;
             if ($tipX + $tipWidth > $W - 4) {
                 $tipX = $x - 14 - $tipWidth;
             }
-            $tipX = max(4.0, $tipX);
+            if ($tipX < 4) {
+                // Fits on neither side of the point: keep it inside the image.
+                $tipX = max(4.0, min($x + 14, $W - 4 - $tipWidth));
+            }
             $tipY = $plotTop;
 
             $svg .= '<g class="h">';
@@ -1240,18 +1267,19 @@ final class LineChart
                 Svg::esc($header),
             );
             foreach ($rows as $r => [$s, $text]) {
-                $ry = $tipY + $headerHeight + $r * $rowHeight + 10;
+                $ry = $tipY + $headerHeight + $r % $perColumn * $rowHeight + 10;
+                $rowLeft = $tipX + $padX + intdiv($r, $perColumn) * ($columnWidth + $columnGap);
                 $svg .= sprintf(
                     '<line class="s%1$d" x1="%2$s" y1="%3$s" x2="%4$s" y2="%3$s" stroke="%5$s" stroke-width="3" stroke-linecap="round"/>',
                     $s,
-                    Svg::n($tipX + $padX + 1.5),
+                    Svg::n($rowLeft + 1.5),
                     Svg::n($ry),
-                    Svg::n($tipX + $padX + 9.5),
+                    Svg::n($rowLeft + 9.5),
                     $theme->series[$s],
                 );
                 $svg .= sprintf(
                     '<text class="t2" x="%s" y="%s" dy="0.32em" font-size="%s" fill="%s">%s</text>',
-                    Svg::n($tipX + $padX + 14),
+                    Svg::n($rowLeft + 14),
                     Svg::n($ry),
                     Svg::n($size),
                     $theme->textSecondary,
@@ -1259,7 +1287,7 @@ final class LineChart
                 );
                 $svg .= sprintf(
                     '<text class="t1" x="%s" y="%s" dy="0.32em" text-anchor="end" font-size="%s" font-weight="600" fill="%s">%s</text>',
-                    Svg::n($tipX + $tipWidth - $padX),
+                    Svg::n($rowLeft + $columnWidth),
                     Svg::n($ry),
                     Svg::n($size),
                     $theme->textPrimary,

@@ -32,6 +32,18 @@ final readonly class Theme
         '#eb6263',
     ];
 
+    /** Yellow to dark purple through green and blue, steadily darker. Used by the gradient option. */
+    public const array LIGHT_GRADIENT = [
+        '#e0b000', '#a8b820', '#6cb844', '#3bab66', '#21997f', '#21858c',
+        '#2a708e', '#365c8d', '#414487', '#472a7a', '#440154',
+    ];
+
+    /** The same hues, lighter so that every line stays visible on the dark surface. */
+    public const array DARK_GRADIENT = [
+        '#fde047', '#c0dc45', '#80cf5c', '#45bd7a', '#28a894', '#2a97a6',
+        '#3a86b8', '#5276c4', '#6e65c8', '#8a52c2', '#a03cb4',
+    ];
+
     /**
      * @param list<string> $series
      */

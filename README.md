@@ -139,6 +139,21 @@ $chart = new LineChart(
 - Texts past the last x label are dropped with a [warning](#warnings).
 - They always show, also with `<img>`, and are part of the default screen reader text.
 
+## Many series
+
+The default palette has 8 colors, so more than 8 series throw. For series that go in order, such as allocations from 0% to 100% stocks, turn on the gradient. It works with any number of series:
+
+```php
+new LineChart(..., options: new LineChartOptions(gradient: true));
+```
+
+![Gradient](examples/previews/gradient.png)
+
+- Colors go from yellow for the first series to dark purple for the last. Dark mode uses lighter tones.
+- To use your own gradient, also pass the `colors` it goes through (2 or more), for example `colors: ['#9ecae1', '#08306b']`.
+- When the tooltip is too tall for the image, it continues in more columns. End labels are left out when there are too many to fit.
+- The legend grows with the number of series, so a graph with dozens of them needs a larger `height`.
+
 ## Warnings
 
 `$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
@@ -180,6 +195,7 @@ new LineChart(..., options: new LineChartOptions(
 | `interactive` | true | Hover tooltips with all exact values for that x, unless `decimals` rounds them (pure CSS, no JavaScript). |
 | `titleColor`, `darkTitleColor` | `#115583`, `#7cb8e4` | Color of the title, X title and Y title (hex), in light and dark mode. |
 | `colors`, `darkColors` | built-in palette | Your own series colors (hex), in order. The built-in 8 colors are colorblind-checked. |
+| `gradient` | false | Color the series along a gradient, for any number of series. See [Many series](#many-series). |
 | `fontFamily` | system font stack | Use `'inherit'` to take your theme's font when the SVG is inlined. |
 | `background` | true | false for a transparent background. |
 | `description` | generated | Screen reader text. By default it describes each series' start and end values. |
@@ -200,6 +216,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 204 checks, no PHPUnit needed
-php examples/demo.php    # writes 9 sample graphs to examples/output/
+php tests/run.php        # 233 checks, no PHPUnit needed
+php examples/demo.php    # writes 10 sample graphs to examples/output/
 ```
