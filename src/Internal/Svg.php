@@ -9,10 +9,19 @@ namespace PoorSwiss\Charts\Internal;
  */
 final class Svg
 {
-    /** Escapes text for use in SVG content and attributes. */
+    /**
+     * Escapes text for use in SVG content and attributes. Text that is already HTML-encoded
+     * is decoded first, so that it is not escaped twice.
+     */
     public static function esc(string $text): string
     {
-        return htmlspecialchars($text, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return htmlspecialchars(self::decode($text), ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8');
+    }
+
+    /** Turns HTML entities, as WordPress writes them (&#039;, &#8217;, &amp;), into the characters they stand for. */
+    public static function decode(string $text): string
+    {
+        return html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     /** Writes a coordinate with at most 2 decimals, locale independent. */

@@ -265,6 +265,26 @@ check('no point dots for long series', substr_count($svg, 'r="4"') <= 2);
 $svg = chart(['title' => str_repeat('Very long title words ', 12)])->render();
 check('long title wraps', substr_count($svg, 'font-weight="650" fill') >= 2);
 
+// Text that WordPress already HTML-encoded is not escaped twice.
+$quoted = static fn (string $q): string => chart([
+    'title' => "Bitcoin{$q}s Third Bubble",
+    'xTitle' => "X{$q}s",
+    'yTitle' => "Y{$q}s",
+    'legends' => ["A{$q}s", 'B'],
+    'xLabels' => ["a{$q}s", 'b', 'c'],
+    'options' => new LineChartOptions(
+        id: 'quoted',
+        endLabels: EndLabels::NameAndValue,
+        numberFormat: new NumberFormat(thousandsSeparator: $q),
+        annotations: ["Note{$q}s"],
+    ),
+])->render();
+check('encoded apostrophe same as plain', $quoted('&#039;') === $quoted("'"));
+check('encoded apostrophe escaped once', !str_contains($quoted('&#039;'), '&amp;'));
+check('curly apostrophe decoded', $quoted('&#8217;') === $quoted('’') && str_contains($quoted('&#8217;'), 'Bitcoin’s'));
+check('decoded markup stays escaped', Svg::esc('&lt;script&gt; S&amp;P R&D') === '&lt;script&gt; S&amp;P R&amp;D');
+check('control characters stay valid XML', parses(chart(['title' => 'a&#12;b'])->render()));
+
 // Too short for its content.
 throws('too short', fn () => chart([
     'legends' => range(1, 8),

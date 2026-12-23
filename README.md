@@ -40,6 +40,7 @@ Rules:
 - One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`); too few values is an error.
 - Series past the last legend are dropped with the same kind of warning, also from the second axis. More legends than series, or no legends at all, is an error.
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
+- Text can be plain or already HTML-encoded, as WordPress often passes it: `Bitcoin's` and `Bitcoin&#039;s` give the same graph.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
 
@@ -200,6 +201,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 204 checks, no PHPUnit needed
+php tests/run.php        # 209 checks, no PHPUnit needed
 php examples/demo.php    # writes 9 sample graphs to examples/output/
 ```

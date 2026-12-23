@@ -15,7 +15,7 @@ final class TextMetrics
     public static function width(string $text, float $fontSize, bool $bold = false): float
     {
         $units = 0.0;
-        $chars = mb_str_split($text);
+        $chars = mb_str_split(Svg::decode($text));
 
         foreach ($chars as $char) {
             $units += match (true) {
