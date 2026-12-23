@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
+use PoorSwiss\Charts\BarChart;
+use PoorSwiss\Charts\BarChartOptions;
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\LineChart;
@@ -231,5 +233,36 @@ for ($percent = 0; $percent <= 100; $percent += 10) {
         gradient: true,
     ),
 ))->save("$out/gradient.svg");
+
+// 11. Bars: one group per scenario, one bar per broker. The fees are made up.
+(new BarChart(
+    title: 'Yearly fees of two brokers (made-up data)',
+    xTitle: 'Portfolio and monthly investment',
+    yTitle: 'Fees per year (CHF)',
+    legends: ['Broker A', 'Broker B'],
+    xLabels: [
+        "CHF 1'000, 100 per month",
+        "CHF 10'000, 500 per month",
+        "CHF 50'000, 1'000 per month",
+        "CHF 100'000, 2'000 per month",
+        "CHF 250'000, 3'000 per month",
+    ],
+    series: [[24, 48, 122, 236, 498], [31, 42, 65, 94, 151]],
+    options: new BarChartOptions(numberFormat: new NumberFormat(thousandsSeparator: "'")),
+))->save("$out/bar-fees.svg");
+
+// 12. Bars with negative values, in dark mode.
+(new BarChart(
+    title: 'Yearly returns (made-up data)',
+    xTitle: '',
+    yTitle: 'Return',
+    legends: ['World stocks', 'Swiss bonds'],
+    xLabels: range(2018, 2024),
+    series: [[-8.2, 26.6, 16.3, 21.8, -18.1, 22.2, 17.5], [0.1, 3.0, 0.9, -1.8, -12.1, 7.4, 5.4]],
+    options: new BarChartOptions(
+        numberFormat: new NumberFormat(decimals: 1, suffix: '%'),
+        colorScheme: ColorScheme::Dark,
+    ),
+))->save("$out/bar-returns.svg");
 
 echo "Wrote graphs to $out\n";

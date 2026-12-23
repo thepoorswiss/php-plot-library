@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PoorSwiss\Charts;
 
-/** A problem in the input that LineChart worked around. See LineChart::warnings(). */
+/** A problem in the input that a graph worked around. See Chart::warnings(). */
 final readonly class ChartWarning implements \Stringable
 {
     /**
