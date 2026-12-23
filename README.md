@@ -112,6 +112,33 @@ $chart = new LineChart(
 | `beginAtZero` | true | The right axis starts at 0. Set false to zoom on the data range. |
 | `yMin`, `yMax` | null | Force the range of the right axis. |
 
+## Annotations
+
+Write a few words next to the points that need them:
+
+```php
+$chart = new LineChart(
+    title:   "Bitcoin's Third Bubble",
+    xTitle:  'Time',
+    yTitle:  'BTC price',
+    legends: ['BTC price'],
+    xLabels: $timestamps,
+    series:  [$prices],
+    options: new LineChartOptions(
+        timeAxis: new TimeAxis(timeZone: 'UTC'),
+        annotations: ['Recovery', 'All-time high', null, 'TerraUSD collapse begins'], // one per x label
+    ),
+);
+```
+
+![Annotations](examples/previews/annotations.png)
+
+- Give one text per x label, in the same order, with `null` or `''` for the points without any. The list can stop early. You can also give only the ones you need by position: `[1 => 'All-time high']` (0 is the first point).
+- Each text goes where it best avoids the lines, the dots and the other texts. When it can't be right next to its point, a thin line ties them together. Long texts wrap.
+- With several series, the text goes on the first one that has a value at that point. Where there is none, or when `yMin` or `yMax` cuts the point off, it is not drawn.
+- Texts past the last x label are dropped with a [warning](#warnings).
+- They always show, also with `<img>`, and are part of the default screen reader text.
+
 ## Warnings
 
 `$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
@@ -122,7 +149,7 @@ foreach ($chart->warnings() as $warning) {
 }
 ```
 
-Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
+Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. Both `seriesIndex` and `legend` are null when the problem is in the annotations; `valueCount` is then the number of annotations. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
 
 ## Options
 
@@ -160,6 +187,7 @@ new LineChart(..., options: new LineChartOptions(
 | `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
 | `watermarkCorner` | null | Corner of the plot for the watermark: `WatermarkCorner::TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. null: the first corner that no line crosses (tried in the order bottom right, bottom left, top right, top left), or bottom right when there is none. From a shortcode, `WatermarkCorner::tryFrom('top_left')` gives the corner, or null for any other text. |
 | `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
+| `annotations` | null | Words to write next to the points. See [Annotations](#annotations). |
 | `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
 | `id` | derived from data | Element id prefix. Stable between runs, so files only change when data changes. |
 
@@ -172,6 +200,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 188 checks, no PHPUnit needed
-php examples/demo.php    # writes 8 sample graphs to examples/output/
+php tests/run.php        # 204 checks, no PHPUnit needed
+php examples/demo.php    # writes 9 sample graphs to examples/output/
 ```

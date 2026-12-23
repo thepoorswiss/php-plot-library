@@ -184,4 +184,28 @@ for ($start = 0; $start < 12 * 124; $start++) {
     ),
 ))->save("$out/second-axis.svg");
 
+// 9. Words next to the points. Prices are approximate.
+$events = [
+    ['2021-07-01', 36000, 'Recovery'],
+    ['2021-11-10', 69000, 'All-time high'],
+    ['2022-01-24', 33000, null],
+    ['2022-05-09', 34000, 'TerraUSD collapse begins'],
+    ['2022-06-12', 22500, 'Celsius halts withdrawals'],
+    ['2022-11-11', 16500, 'FTX bankruptcy'],
+    ['2022-12-31', 16500, null],
+];
+(new LineChart(
+    title: "Bitcoin's Third Bubble",
+    xTitle: 'Time',
+    yTitle: 'BTC price',
+    legends: ['BTC price'],
+    xLabels: array_map(static fn (array $e): int => (int) strtotime($e[0] . ' UTC'), $events),
+    series: [array_column($events, 1)],
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: '$'),
+        timeAxis: new TimeAxis(timeZone: 'UTC'),
+        annotations: array_column($events, 2),
+    ),
+))->save("$out/annotations.svg");
+
 echo "Wrote graphs to $out\n";
