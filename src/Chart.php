@@ -29,6 +29,8 @@ abstract class Chart
     private const float HIGHLIGHT_WIDTH = 2.0;
     /** On a time axis, points closer than this (px) share one tooltip. */
     private const float MIN_TOOLTIP_SPACING = 2.0;
+    /** Stands for the id until the drawing is done. SVG text can't contain null characters, so it never clashes. */
+    private const string ID_PLACEHOLDER = "\0id\0";
 
     /** @var list<string> */
     protected readonly array $legends;
@@ -337,11 +339,20 @@ abstract class Chart
     /** Returns the SVG document as a string. */
     public function render(): string
     {
-        return $this->draw(0.0);
+        $id = $this->options->id;
+        if ($id !== null) {
+            return $this->draw($id, 0.0);
+        }
+
+        // The id comes from the drawing itself, so graphs only share one when they are identical.
+        // Otherwise, two graphs in one page could take each other's colors and drawing area.
+        $svg = $this->draw(self::ID_PLACEHOLDER, 0.0);
+
+        return str_replace(self::ID_PLACEHOLDER, $this->idPrefix() . '-' . hash('crc32b', $svg), $svg);
     }
 
     /** @param float $labelRoom Height to leave under the axis, past the first line of its labels. */
-    private function draw(float $labelRoom): string
+    private function draw(string $id, float $labelRoom): string
     {
         $o = $this->options;
         $lightColors = $o->colors;
@@ -363,7 +374,6 @@ abstract class Chart
         $axisSize = self::AXIS_SIZE;
         $n = count($this->xLabels);
         $seriesCount = count($this->series);
-        $id = $o->id ?? $this->defaultId();
 
         $out = [];
 
@@ -539,7 +549,7 @@ abstract class Chart
                 : (count($lines) - 1) * self::LABEL_LINE_HEIGHT);
         }
         if ($neededRoom > $labelRoom + 0.01) {
-            return $this->draw($neededRoom); // with a plot short enough for them
+            return $this->draw($id, $neededRoom); // with a plot short enough for them
         }
 
         $xAt = fn (int $i): float => $this->xAt($i, $plot);
@@ -1314,21 +1324,5 @@ abstract class Chart
         }
 
         return $css;
-    }
-
-    private function defaultId(): string
-    {
-        $data = [$this->title, $this->legends, $this->xLabels, $this->series];
-        if ($this->timestamps !== []) {
-            $data[] = $this->timestamps;
-        }
-        if ($this->secondAxis !== null) {
-            $data[] = $this->secondAxis->series;
-        }
-        if ($this->annotations !== []) {
-            $data[] = $this->annotations;
-        }
-
-        return $this->idPrefix() . '-' . hash('crc32b', serialize($data));
     }
 }

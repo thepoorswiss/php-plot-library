@@ -35,7 +35,7 @@ final readonly class BarChartOptions
      * @param string $fontFamily CSS font stack. Use "inherit" to take the page's font when inlined.
      * @param bool $background Paint the surface color behind the graph (false: transparent).
      * @param string|null $description Text for screen readers. Default: generated from the data.
-     * @param string|null $id Element id prefix. Default: derived from the data, stable between runs.
+     * @param string|null $id Element id prefix. Default: derived from the drawing, stable between runs.
      * @param string|null $watermark Path to an SVG, PNG, JPEG or WebP image drawn faintly in a corner of
      *                               the plot, behind the bars. Default: The Poor Swiss logo. null: no watermark.
      * @param float $watermarkOpacity Opacity of the watermark, from 0 (invisible) to 1.
