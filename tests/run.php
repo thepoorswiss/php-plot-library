@@ -535,6 +535,66 @@ throws('second axis with every series', fn () => $dual($far, new SecondAxis([0, 
 throws('second axis yMin >= yMax', fn () => new SecondAxis([1], yMin: 5, yMax: 5));
 throws('second axis on a too narrow graph', fn () => $dual([[1e9, 1, 1], [1e9, 1, 1]], new SecondAxis([1]), width: 240));
 
+// ---- Annotations
+$texts = static function (string $svg): array {
+    preg_match_all('/<text class="t1 an" x="([^"]+)" y="([^"]+)" dy="0.32em" text-anchor="([^"]+)"[^>]*>([^<]*)</', $svg, $m, PREG_SET_ORDER);
+    return array_map(static function (array $t): array {
+        $width = PoorSwiss\Charts\Internal\TextMetrics::width(html_entity_decode($t[4], ENT_QUOTES), 14.0);
+        $left = (float) $t[1] - match ($t[3]) { 'start' => 0, 'middle' => $width / 2, default => $width };
+        return ['text' => $t[4], 'left' => $left, 'right' => $left + $width, 'top' => (float) $t[2] - 8.5, 'bottom' => (float) $t[2] + 8.5];
+    }, $m);
+};
+$annotated = static fn (?array $annotations, array $chart = [], mixed ...$options): string
+    => chart($chart + ['options' => new LineChartOptions(...$options, annotations: $annotations)])->render();
+
+$svg = $annotated(['Start', null, '<b> & end']);
+check('annotations are drawn and escaped', parses($svg) && array_column($texts($svg), 'text') === ['Start', '&lt;b&gt; &amp; end']);
+check('annotations are in the description', str_contains($svg, 'Annotations: 1: Start; 3: &lt;b&gt; &amp; end.'));
+check('annotations by position', $texts($annotated([1 => 'Middle']))[0]['text'] === 'Middle');
+check('annotations are under the tooltips', strpos($svg, 'class="t1 an"') < strpos($svg, 'class="hover"'));
+check('empty annotations change nothing', $annotated([null, '', ' ']) === chart()->render() && $annotated([]) === chart()->render() && $annotated(null) === chart()->render());
+check('annotation follows dark mode', str_contains($annotated(['A'], colorScheme: ColorScheme::Auto), ' .an{stroke:#191919}'));
+check('annotation goes to the first series with a value', count($texts($annotated([1 => 'Gap'], ['series' => [[1, null, 3], [3, 2, 1]]]))) === 1);
+check('no annotation where every series has a gap', $texts($annotated([1 => 'Gap'], ['series' => [[1, null, 3], [3, null, 1]]])) === []);
+check('no annotation outside the plot', array_column($texts($annotated(['Low', null, 'High'], ['legends' => ['A'], 'series' => [[1, 60, 90]]], yMin: 50)), 'text') === ['High']);
+$svg = $annotated([50 => 'Here'], ['legends' => ['A'], 'xLabels' => range(1, 100), 'series' => [range(1, 100)]], endLabels: EndLabels::None);
+check('annotated point gets a dot on a long series', substr_count($svg, 'r="4"') === 1);
+check('annotations follow their point when dates are sorted', str_contains(
+    $annotated(['Later', 'Earlier'], ['legends' => ['A'], 'xLabels' => [86400 * 40, 0], 'series' => [[1, 2]]], timeAxis: new TimeAxis(timeZone: 'UTC')),
+    'Annotations: 1 Jan 1970: Earlier; 10 Feb 1970: Later.',
+));
+check('long annotation wraps', count($texts($annotated([1 => str_repeat('many words ', 8)]))) >= 2);
+$chart = @chart(['options' => new LineChartOptions(annotations: ['a', 'b', 'c', 'too far', ''])]);
+check('annotations past the last label are dropped with a warning', count($chart->warnings()) === 1
+    && $chart->warnings()[0]->seriesIndex === null && str_contains((string) $chart->warnings()[0], '"too far"') && count($texts($chart->render())) === 3);
+throws('annotation with a text key', fn () => new LineChartOptions(annotations: ['2024x' => 'a']));
+throws('annotation that is not text', fn () => new LineChartOptions(annotations: [['a']]));
+
+// Random graphs: texts stay inside the image and never cover each other.
+mt_srand(7);
+$bad = [];
+for ($round = 0; $round < 60; $round++) {
+    $size = mt_rand(1, 10);
+    $values = static fn (): array => array_map(static fn (): int => mt_rand(-50, 100), range(1, $size));
+    $svg = $annotated(
+        array_map(static fn (int $i): string => "Event number $i", range(1, $size)),
+        ['xLabels' => range(1, $size), 'series' => [$values(), $values()]],
+        smooth: $round % 2 === 0,
+    );
+    $boxes = $texts($svg);
+    foreach ($boxes as $i => $a) {
+        if ($a['left'] < 0 || $a['right'] > 1024 || $a['top'] < 0 || $a['bottom'] > 512) {
+            $bad[] = "round $round: {$a['text']} leaves the image";
+        }
+        foreach (array_slice($boxes, $i + 1) as $b) {
+            if ($a['left'] < $b['right'] && $a['right'] > $b['left'] && $a['top'] < $b['bottom'] - 0.1 && $a['bottom'] > $b['top'] + 0.1) {
+                $bad[] = "round $round: {$a['text']} covers {$b['text']}";
+            }
+        }
+    }
+}
+check('annotations never overlap: ' . implode('; ', $bad), $bad === []);
+
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
 $path = "$dir/out.svg";

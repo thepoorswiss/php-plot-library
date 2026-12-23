@@ -50,6 +50,10 @@ final readonly class LineChartOptions
      *                                    not drawn: the right axis takes their place. null: one axis for all series.
      * @param WatermarkCorner|null $watermarkCorner Corner of the plot for the watermark. null: the first corner that no
      *                                              line crosses, or the bottom right one when there is none.
+     * @param array<int, string|int|float|null>|null $annotations Words to write next to the points, such as 'All-time high':
+     *                              one per x label, in the same order, with null or '' for the points without any.
+     *                              Or only the ones you need, by position: [1 => 'All-time high']. They go on the
+     *                              first series that has a value there. null: none.
      */
     public function __construct(
         public int $width = 1024,
@@ -79,6 +83,7 @@ final readonly class LineChartOptions
         public ?float $highlightY = null,
         public ?SecondAxis $secondAxis = null,
         public ?WatermarkCorner $watermarkCorner = null,
+        public ?array $annotations = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -112,6 +117,14 @@ final readonly class LineChartOptions
         }
         if ($watermarkOpacity < 0 || $watermarkOpacity > 1) {
             throw new \InvalidArgumentException('watermarkOpacity must be between 0 and 1.');
+        }
+        foreach ($annotations ?? [] as $i => $annotation) {
+            if (!is_int($i) || $i < 0) {
+                throw new \InvalidArgumentException('Annotations take point positions: 0 for the first point, 1 for the second...');
+            }
+            if ($annotation !== null && !is_string($annotation) && !is_int($annotation) && !is_float($annotation)) {
+                throw new \InvalidArgumentException(sprintf('Annotation #%d must be a string.', $i));
+            }
         }
         if (preg_match('/[<>{};]/', $fontFamily) === 1) {
             throw new \InvalidArgumentException('fontFamily contains invalid characters.');
