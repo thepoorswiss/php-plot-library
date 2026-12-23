@@ -38,7 +38,7 @@ $svg = $chart->render();                                     // or get the SVG a
 Rules:
 
 - One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`); too few values is an error.
-- Series past the last legend are dropped with the same kind of warning, also from the second axis. More legends than series, or no legends at all, is an error.
+- Series past the last legend are dropped with the same kind of warning, also from the second axis. Legends past the last series are dropped the same way. No legends at all is an error.
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
@@ -164,7 +164,7 @@ foreach ($chart->warnings() as $warning) {
 }
 ```
 
-Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. Both `seriesIndex` and `legend` are null when the problem is in the annotations; `valueCount` is then the number of annotations. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
+Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. When a legend was dropped because it has no series, `legend` is its name, `seriesIndex` its position and `valueCount` is 0. Both `seriesIndex` and `legend` are null when the problem is in the annotations; `valueCount` is then the number of annotations. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
 
 ## Options
 

@@ -55,7 +55,7 @@ final class LineChart
      * @param string $title Graph title (empty string for none).
      * @param string $xTitle Title of the horizontal axis (empty string for none).
      * @param string $yTitle Title of the vertical axis (empty string for none).
-     * @param list<string> $legends One name per series.
+     * @param list<string> $legends One name per series. Legends past the last series are dropped with an E_USER_WARNING.
      * @param list<string|int|float> $xLabels One label per point on the horizontal axis.
      *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
@@ -86,8 +86,22 @@ final class LineChart
         }
         $warnings = [];
         $secondAxis = $this->options->secondAxis;
-        if ($legends !== [] && count($series) > count($legends)) {
-            $given = count($series);
+        $given = max(count($legends), count($series));
+        if (count($legends) > count($series)) {
+            foreach (array_slice($legends, count($series), null, true) as $s => $legend) {
+                $name = is_scalar($legend) ? (string) $legend : '';
+                $message = sprintf(
+                    'Legend "%s" (#%d, the first one is #0) has no series: got %d legends and %d series. This legend is dropped.',
+                    $name,
+                    $s,
+                    count($legends),
+                    count($series),
+                );
+                $warnings[] = new ChartWarning($message, $s, $name, 0, count($xLabels));
+                trigger_error($message, E_USER_WARNING);
+            }
+            $legends = array_slice($legends, 0, count($series));
+        } elseif ($legends !== [] && count($series) > count($legends)) {
             foreach (array_slice($series, count($legends), null, true) as $s => $values) {
                 $message = sprintf(
                     'Series #%d (the first one is #0) has no legend: got %d legends and %d series. This series is dropped.',
@@ -99,20 +113,19 @@ final class LineChart
                 trigger_error($message, E_USER_WARNING);
             }
             $series = array_slice($series, 0, count($legends));
-
-            if ($secondAxis !== null) {
-                // Forget the dropped series, but leave positions that never existed for the check below.
-                $kept = array_filter($secondAxis->series, static fn (int $s): bool => $s < count($legends) || $s >= $given);
-                $secondAxis = $kept === [] ? null : new SecondAxis(
-                    $kept,
-                    $secondAxis->title,
-                    $secondAxis->numberFormat,
-                    $secondAxis->formatter,
-                    $secondAxis->beginAtZero,
-                    $secondAxis->yMin,
-                    $secondAxis->yMax,
-                );
-            }
+        }
+        if ($secondAxis !== null && $warnings !== []) {
+            // Forget what was dropped, but leave positions that never existed for the check below.
+            $kept = array_filter($secondAxis->series, static fn (int $s): bool => $s < count($series) || $s >= $given);
+            $secondAxis = $kept === [] ? null : new SecondAxis(
+                $kept,
+                $secondAxis->title,
+                $secondAxis->numberFormat,
+                $secondAxis->formatter,
+                $secondAxis->beginAtZero,
+                $secondAxis->yMin,
+                $secondAxis->yMax,
+            );
         }
         $this->secondAxis = $secondAxis;
         if (count($legends) !== count($series)) {
