@@ -124,7 +124,6 @@ $s = NiceScale::compute(-40, 26.6, 6, true);
 check('negative fixed min is labeled', $s->min == -40 && $s->ticks[0] == -40.0 && in_array(0.0, $s->ticks, true));
 
 // ---- Validation
-throws('more legends than series', fn () => chart(['legends' => ['A', 'B', 'C']]));
 throws('no legends', fn () => chart(['legends' => []]));
 throws('series too short', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
 
@@ -163,6 +162,26 @@ check('extra series: details', count($list) === 1 && $list[0]->seriesIndex === 2
 check('extra series dropped', $extra->render() === chart()->render());
 $nine = chart(['legends' => range(1, 8), 'series' => array_fill(0, 9, [1, 2, 3])]);
 check('9 series with 8 legends', parses($nine->render()) && count($nine->warnings()) === 1);
+
+// Legends without a series are dropped with a warning, also from the second axis.
+$warnings = [];
+set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+    $warnings[] = [$level, $message];
+
+    return true;
+});
+$extra = chart(['legends' => ['A', 'B', 'Ghost', 'Phantom']]);
+$list = $extra->warnings();
+check('extra legends: one warning each', count($list) === 2 && $warnings === array_map(static fn ($w): array => [E_USER_WARNING, (string) $w], $list));
+check('extra legends: details', $list[0]->seriesIndex === 2 && $list[0]->legend === 'Ghost' && $list[0]->valueCount === 0
+    && $list[0]->labelCount === 3 && str_contains($list[0]->message, 'got 4 legends and 2 series'));
+check('extra legends: same graph as without them', $extra->render() === chart()->render());
+$withAxis = static fn (array $on): LineChart => chart(['legends' => ['A', 'B', 'Ghost'], 'options' => new LineChartOptions(secondAxis: new SecondAxis($on))]);
+check('extra legend leaves the second axis', $withAxis([1, 2])->render() === chart(['options' => new LineChartOptions(secondAxis: new SecondAxis([1]))])->render());
+check('extra legend alone on the second axis', $withAxis([2])->render() === chart()->render());
+throws('second axis past the extra legends', fn () => $withAxis([3]));
+restore_error_handler();
+
 check('both kinds of warnings', count(chart(['series' => [[1, 2, 3, 4], [3, 2, 1], [1, 2, 3]]])->warnings()) === 2);
 $onRight = static fn (array $positions, array $series): string
     => chart(['series' => $series, 'options' => new LineChartOptions(secondAxis: new SecondAxis($positions, 'Right'))])->render();
