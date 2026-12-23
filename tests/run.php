@@ -15,6 +15,7 @@ use PoorSwiss\Charts\LineChart;
 use PoorSwiss\Charts\LineChartOptions;
 use PoorSwiss\Charts\NumberFormat;
 use PoorSwiss\Charts\SecondAxis;
+use PoorSwiss\Charts\Theme;
 use PoorSwiss\Charts\TimeAxis;
 use PoorSwiss\Charts\WatermarkCorner;
 
@@ -594,6 +595,45 @@ for ($round = 0; $round < 60; $round++) {
     }
 }
 check('annotations never overlap: ' . implode('; ', $bad), $bad === []);
+
+// ---- Gradient
+$many = static fn (int $n, LineChartOptions $o): LineChart => chart([
+    'legends' => array_map(static fn (int $i): string => "Series $i", range(1, $n)),
+    'series' => array_map(static fn (int $i): array => [$i, $i + 1, $i * 2], range(1, $n)),
+    'options' => $o,
+]);
+$strokes = static function (string $svg): array {
+    preg_match_all('/<path class="s\d+" d="[^"]*" fill="none" stroke="([^"]+)"/', $svg, $m);
+
+    return $m[1];
+};
+check('gradient of 11 is the built-in one', $strokes($many(11, new LineChartOptions(gradient: true))->render()) === Theme::LIGHT_GRADIENT);
+check('dark gradient of 11', $strokes($many(11, new LineChartOptions(gradient: true, colorScheme: ColorScheme::Dark))->render()) === Theme::DARK_GRADIENT);
+foreach ([1, 2, 3, 9, 25, 40] as $n) {
+    $svg = $many($n, new LineChartOptions(gradient: true, colorScheme: ColorScheme::Auto))->render();
+    $c = $strokes($svg);
+    check("gradient with $n series", parses($svg) && count($c) === $n && count(array_unique($c)) === $n);
+    check("gradient with $n series keeps its ends", $n === 1 || ($c[0] === '#e0b000' && $c[$n - 1] === '#440154'));
+}
+check('auto gradient has dark colors', str_contains($many(11, new LineChartOptions(gradient: true, colorScheme: ColorScheme::Auto))->render(), '.s10{stroke:' . Theme::DARK_GRADIENT[10] . '}'));
+$c = $strokes($many(12, new LineChartOptions(gradient: true, colors: ['#fff', '#000000']))->render());
+check('custom gradient', $c[0] === '#ffffff' && $c[11] === '#000000' && count(array_unique($c)) === 12);
+check('default colors without gradient', $strokes($many(8, new LineChartOptions())->render()) === Theme::LIGHT_SERIES);
+throws('9 series without gradient', fn () => $many(9, new LineChartOptions()));
+throws('gradient of 1 color', fn () => new LineChartOptions(gradient: true, colors: ['#123456']));
+
+// Tooltips and end labels of many series stay inside the image.
+foreach ([[8, 512], [11, 512], [25, 512], [40, 512], [11, 260]] as [$n, $height]) {
+    $svg = $many($n, new LineChartOptions(height: $height, gradient: true))->render();
+    preg_match_all('/<rect class="tipbox" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/', $svg, $m, PREG_SET_ORDER);
+    $inside = $m !== [];
+    foreach ($m as [, $x, $y, $w, $h]) {
+        $inside = $inside && $x >= 0 && $x + $w <= 1024 && $y >= 0 && $y + $h <= $height;
+    }
+    check("tooltips of $n series fit in $height px", $inside);
+    preg_match_all('/<text class="t1" x="[^"]+" y="([^"]+)" dy="0.32em" font-size="14" font-weight="600"/', $svg, $m);
+    check("end labels of $n series fit in $height px", $m[1] === [] || max($m[1]) < $height - 40);
+}
 
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';

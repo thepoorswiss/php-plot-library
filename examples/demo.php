@@ -208,4 +208,28 @@ $events = [
     ),
 ))->save("$out/annotations.svg");
 
+// 10. Many series that go in order: a gradient instead of the 8 default colors. The data is made up.
+$years = range(0, 30);
+$legends = $allocations = [];
+for ($percent = 0; $percent <= 100; $percent += 10) {
+    $legends[] = $percent === 0 ? '100% US Bonds' : "$percent% US Stocks";
+    $yearly = 1.02 + 0.05 * $percent / 100;
+    $allocations[] = array_map(
+        static fn (int $y): float => round(1000 * $yearly ** $y * (1 + 0.0012 * $percent * sin($y / 2.3) * min(1, $y / 5))),
+        $years,
+    );
+}
+(new LineChart(
+    title: 'Growth of $1000 by allocation (made-up data)',
+    xTitle: 'Years',
+    yTitle: 'Portfolio value',
+    legends: $legends,
+    xLabels: $years,
+    series: $allocations,
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 0, thousandsSeparator: "'", prefix: '$'),
+        gradient: true,
+    ),
+))->save("$out/gradient.svg");
+
 echo "Wrote graphs to $out\n";
