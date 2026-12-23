@@ -1,6 +1,6 @@
 {
     "name": "poorswiss/charts",
-    "description": "Dependency-free SVG line graphs for PHP 8.4",
+    "description": "Dependency-free SVG line and bar graphs for PHP 8.4",
     "type": "library",
     "require": {
         "php": ">=8.3",

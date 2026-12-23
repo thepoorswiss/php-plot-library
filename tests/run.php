@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
+use PoorSwiss\Charts\BarChart;
+use PoorSwiss\Charts\BarChartOptions;
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\Internal\NiceScale;
@@ -653,6 +655,75 @@ foreach ([[8, 512], [11, 512], [25, 512], [40, 512], [11, 260]] as [$n, $height]
     preg_match_all('/<text class="t1" x="[^"]+" y="([^"]+)" dy="0.32em" font-size="14" font-weight="600"/', $svg, $m);
     check("end labels of $n series fit in $height px", $m[1] === [] || max($m[1]) < $height - 40);
 }
+
+// ---- Bar graphs
+$bars = static fn (array $series, ?BarChartOptions $o = null, ?array $x = null, array $legends = ['A', 'B', 'C']): BarChart
+    => new BarChart('T', 'X', 'Y', array_slice($legends, 0, count($series)), $x ?? array_slice(['one', 'two', 'three'], 0, count($series[0])), $series, $o);
+$barCount = static fn (string $svg): int => preg_match_all('/<path class="f\d" d="M/', $svg);
+$valueLabels = static function (string $svg): array {
+    preg_match_all('/<text class="t1 an"[^>]*>([^<]*)</', $svg, $m);
+
+    return $m[1];
+};
+
+$svg = $bars([[10, 20, 30], [5, 15, 25]])->render();
+check('bars parse', parses($svg));
+check('one bar per value', $barCount($svg) === 6);
+check('bars write their values', $valueLabels($svg) === ['10', '20', '30', '5', '15', '25']);
+check('bars have one tooltip per group', substr_count($svg, 'class="h"') === 3);
+check('bars have the watermark', str_contains($svg, 'class="wm"'));
+check('bars use the palette', str_contains($svg, 'fill="' . Theme::LIGHT_SERIES[0] . '"') && str_contains($svg, 'fill="' . Theme::LIGHT_SERIES[1] . '"'));
+check('bars use the title color', substr_count($svg, 'fill="' . Theme::LIGHT_TITLES . '"') === 3);
+check('bars have the same default size', str_contains($svg, 'viewBox="0 0 1024 512"'));
+check('bars describe their values', str_contains($svg, 'Bar graph of A, B by X. one: A 10, B 5. two: A 20, B 15.'));
+check('bars and lines never share an id', !str_contains($svg, 'id="lc-') && str_contains($svg, 'id="bc-'));
+check('bars render the same twice', $svg === $bars([[10, 20, 30], [5, 15, 25]])->render());
+
+$svg = $bars([[10, null, 0], ['5', '', ' 2.5 ']])->render();
+check('gaps and zeros have no bar', $barCount($svg) === 3);
+check('zero is written, gaps are not', $valueLabels($svg) === ['10', '0', '5', '2.5']);
+
+check('value labels off', $valueLabels($bars([[1, 2]], new BarChartOptions(valueLabels: false))->render()) === []);
+$long = [[1234567.89, 1234567.89, 1234567.89], [1234567.89, 1234567.89, 1234567.89], [1, 2, 3]];
+check('value labels hidden when they do not fit', $valueLabels($bars($long)->render()) === []);
+check('value labels can be forced', count($valueLabels($bars($long, new BarChartOptions(valueLabels: true))->render())) === 9);
+
+// Negative values hang from zero, and their labels stay above the axis.
+$svg = $bars([[-20, 10]])->render();
+preg_match_all('/<path class="f0" d="M\S+ ([\d.]+)V\S+Q\S+ ([\d.]+) /', $svg, $m);
+check('bars start at zero, on both sides', $m[1][0] === $m[1][1] && $m[2][0] > $m[1][0] && $m[2][1] < $m[1][1]);
+preg_match('/<text class="t1 an" x="\S+" y="([\d.]+)"[^>]*>-20</', $svg, $label);
+preg_match('/<text class="t2" x="\S+" y="([\d.]+)" text-anchor="middle"/', $svg, $axis);
+check('negative values clear the axis labels', $label[1] + 16 < $axis[1]);
+
+// Bars cut by the range end at its edge, and those outside it are not drawn.
+$svg = $bars([[60, 400, 40]], new BarChartOptions(yMin: 50, yMax: 100))->render();
+check('bars outside the range are not drawn', $barCount($svg) === 2 && $valueLabels($svg) === ['60', '400']);
+
+// Labels under the axis: wrapped, then slanted, then thinned out.
+$axisTexts = static fn (string $svg): int => preg_match_all('/<text class="t2" x="\S+" y="\S+" text-anchor="(?:middle|end)" (?:transform="[^"]*" )?font-size/', $svg);
+$svg = $bars([[1, 2, 3, 4, 5, 6]], null, array_fill(0, 6, 'Portfolio of 10000 francs, 500 monthly'))->render();
+check('long bar labels wrap', $axisTexts($svg) >= 12 && !str_contains($svg, 'rotate(-35'));
+$svg = $bars([range(1, 14)], null, array_fill(0, 14, 'Interactive Brokers'))->render();
+check('names that do not fit are slanted', $axisTexts($svg) === 14 && substr_count($svg, 'rotate(-35') === 14 && parses($svg));
+$svg = $bars([range(1, 60)], null, range(1960, 2019))->render();
+check('years are thinned out', $axisTexts($svg) < 60 && !str_contains($svg, 'rotate(-35'));
+check('hundreds of bars parse', parses($bars([range(1, 400), range(1, 400)], null, range(1, 400))->render()));
+
+// The watermark takes a corner that no bar reaches.
+preg_match('/<image class="wm" x="([\d.]+)" y="([\d.]+)"/', $bars([[1, 2, 100]])->render(), $m);
+check('watermark avoids the bars', $m[1] < 200 && $m[2] < 200);
+
+// The rest of the shared logic.
+$chart = @$bars([[1, 2, 3, 4], [1, 2, 3]], null, ['a', 'b', 'c']);
+check('bars warn about extra values', count($chart->warnings()) === 1 && $chart->warnings()[0]->legend === 'A');
+throws('bars with too few values', fn () => $bars([[1, 2]], null, ['a', 'b', 'c']));
+throws('bars without values', fn () => $bars([[null, null]]));
+throws('bars check their options', fn () => new BarChartOptions(colors: ['red']));
+$svg = $bars([[1, 2], [3, 4]], new BarChartOptions(colorScheme: ColorScheme::Auto, highlightY: 2.5, interactive: false))->render();
+check('bars follow dark mode', str_contains($svg, 'prefers-color-scheme: dark') && str_contains($svg, '.an{stroke:#191919}'));
+check('bars highlight a line, over the bars', strpos($svg, 'class="hl"') > strrpos($svg, '<path class="f1"'));
+check('bars without tooltips', !str_contains($svg, 'class="hover"'));
 
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';

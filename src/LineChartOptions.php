@@ -12,6 +12,8 @@ final readonly class LineChartOptions
 {
     /** The Poor Swiss logo, shipped with the library. */
     public const string DEFAULT_WATERMARK = __DIR__ . '/../assets/logo.svg';
+    public const float DEFAULT_WATERMARK_OPACITY = 0.18;
+    public const string DEFAULT_FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
     public NumberFormat $numberFormat;
 
@@ -76,12 +78,12 @@ final readonly class LineChartOptions
         public ?array $darkColors = null,
         public string $titleColor = Theme::LIGHT_TITLES,
         public string $darkTitleColor = Theme::DARK_TITLES,
-        public string $fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+        public string $fontFamily = self::DEFAULT_FONT_FAMILY,
         public bool $background = true,
         public ?string $description = null,
         public ?string $id = null,
         public ?string $watermark = self::DEFAULT_WATERMARK,
-        public float $watermarkOpacity = 0.18,
+        public float $watermarkOpacity = self::DEFAULT_WATERMARK_OPACITY,
         public ?TimeAxis $timeAxis = null,
         public ?float $highlightY = null,
         public ?SecondAxis $secondAxis = null,

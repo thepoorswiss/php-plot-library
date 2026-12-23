@@ -1,4 +1,4 @@
-# PoorSwiss Charts: modern SVG line graphs for PHP
+# PoorSwiss Charts: modern SVG line and bar graphs for PHP
 
 ![Example line graph](examples/previews/retirement-income.png)
 
@@ -42,6 +42,46 @@ Rules:
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).
 - Bad input throws `InvalidArgumentException` with a message saying what is wrong; a failed write throws `RuntimeException`.
+
+## Bar graphs
+
+`BarChart` takes the same input as `LineChart` and draws one group of bars per x label, with one bar per series:
+
+```php
+use PoorSwiss\Charts\{BarChart, BarChartOptions, NumberFormat};
+
+$chart = new BarChart(
+    title:   'Yearly fees of two brokers',
+    xTitle:  'Portfolio',
+    yTitle:  'Fees per year (CHF)',
+    legends: ['Broker A', 'Broker B'],
+    xLabels: ["CHF 10'000", "CHF 50'000", "CHF 100'000"],
+    series:  [
+        [48, 122, 236], // Broker A
+        [42, 65, 94],   // Broker B
+    ],
+    options: new BarChartOptions(numberFormat: new NumberFormat(thousandsSeparator: "'")), // optional
+);
+
+$chart->save('/path/to/wp-content/uploads/graphs/fees.svg');
+```
+
+![Bar graph](examples/previews/bar-fees.png)
+
+- Colors, size, fonts, watermark, tooltips, warnings and input rules are the same as for line graphs. `null` or `''` leaves the bar out.
+- Bars start at 0, and negative values go down from there. `yMin` can change where they start, but then their lengths no longer compare fairly.
+- Each value is written at the end of its bar when all of them fit. Like tooltips, they show exact values unless `decimals` rounds them.
+- Long labels under the axis wrap, up to 3 lines. When that is not enough, names are slanted, while numbers such as years are written only every few bars.
+
+`BarChartOptions` has one option of its own:
+
+| Option | Default | What it does |
+|---|---|---|
+| `valueLabels` | null | Write each value at the end of its bar. null: only when all of them fit. true: always, even if they overlap. false: never. |
+
+It also takes these [options](#options), with the same defaults: `width`, `height`, `numberFormat`, `formatter`, `yMin`, `yMax`, `highlightY`, `colorScheme`, `interactive`, `titleColor`, `darkTitleColor`, `colors`, `darkColors`, `gradient`, `fontFamily`, `background`, `description`, `watermark`, `watermarkOpacity`, `watermarkCorner` and `id`. The others only make sense for lines.
+
+![Bar graph with negative values](examples/previews/bar-returns.png)
 
 ## Time axis
 
@@ -168,7 +208,7 @@ Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `la
 
 ## Options
 
-Pass a `LineChartOptions` with only what you want to change:
+For line graphs, pass a `LineChartOptions` with only what you want to change:
 
 ```php
 use PoorSwiss\Charts\{LineChartOptions, NumberFormat, ColorScheme, EndLabels};
@@ -216,6 +256,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 233 checks, no PHPUnit needed
-php examples/demo.php    # writes 10 sample graphs to examples/output/
+php tests/run.php        # 269 checks, no PHPUnit needed
+php examples/demo.php    # writes 12 sample graphs to examples/output/
 ```
