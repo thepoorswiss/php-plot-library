@@ -31,6 +31,8 @@ abstract class Chart
     private const float MIN_TOOLTIP_SPACING = 2.0;
     /** Stands for the id until the drawing is done. SVG text can't contain null characters, so it never clashes. */
     private const string ID_PLACEHOLDER = "\0id\0";
+    /** Sides of the phone drawing to try, from the largest text to the smallest. It is always a square. */
+    private const array PHONE_SIZES = [400, 460, 530, 610, 700];
 
     /** @var list<string> */
     protected readonly array $legends;
@@ -41,7 +43,9 @@ abstract class Chart
     /** @var list<int> Empty without a time axis. */
     protected readonly array $timestamps;
     protected readonly ?TimeScale $timeScale;
-    protected readonly LineChartOptions $options;
+    protected LineChartOptions $options;
+    /** Whether everything had enough room in the last drawing. Only the phone drawing looks at it. */
+    protected bool $fits = true;
     /** The second axis without the series that were dropped. */
     protected readonly ?SecondAxis $secondAxis;
     /** @var array<int, string> Words to write next to points, by position on the x axis, without the empty ones. */
@@ -339,20 +343,66 @@ abstract class Chart
     /** Returns the SVG document as a string. */
     public function render(): string
     {
+        $phone = $this->options->phoneVersion ? $this->phoneDrawing() : null;
+        if ($phone === null) {
+            return $this->drawing(false);
+        }
+
+        // Media queries in an SVG file are about the frame that shows it, so the page picks the
+        // drawing with the shape of that frame. The switch is halfway between both shapes.
+        $switch = (int) round(sqrt($this->options->width / $this->options->height) * 1000);
+
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' . "\n"
+            . '<title>' . Svg::esc($this->title !== '' ? $this->title : $this->kind()) . "</title>\n"
+            . '<style>.chart-phone{display:none}@media (max-aspect-ratio:' . $switch . '/1000){.chart-wide{display:none}.chart-phone{display:inline}}</style>' . "\n"
+            . '<g class="chart-wide">' . $this->drawing(true) . "</g>\n"
+            . '<g class="chart-phone">' . $phone . "</g>\n"
+            . "</svg>\n";
+    }
+
+    /** The same graph drawn on a small square. Null when the graph isn't wide, or can't fit. */
+    private function phoneDrawing(): ?string
+    {
+        $o = $this->options;
+        if ($o->width <= $o->height) {
+            return null;
+        }
+
+        $svg = null;
+        $phone = clone $this;
+        foreach (self::PHONE_SIZES as $size) {
+            $phone->options = $o->resized($size, $size, $o->id === null ? null : $o->id . '-phone');
+            $phone->fits = true;
+            try {
+                $svg = $phone->drawing(true);
+            } catch (\InvalidArgumentException) {
+                continue; // too small for its title, legend and labels
+            }
+            if ($phone->fits) {
+                break;
+            }
+        }
+
+        return $svg;
+    }
+
+    /** @param bool $nested Fill the SVG around it, instead of having a size of its own. */
+    private function drawing(bool $nested): string
+    {
         $id = $this->options->id;
         if ($id !== null) {
-            return $this->draw($id, 0.0);
+            return $this->draw($id, 0.0, $nested);
         }
 
         // The id comes from the drawing itself, so graphs only share one when they are identical.
         // Otherwise, two graphs in one page could take each other's colors and drawing area.
-        $svg = $this->draw(self::ID_PLACEHOLDER, 0.0);
+        $svg = $this->draw(self::ID_PLACEHOLDER, 0.0, $nested);
 
         return str_replace(self::ID_PLACEHOLDER, $this->idPrefix() . '-' . hash('crc32b', $svg), $svg);
     }
 
     /** @param float $labelRoom Height to leave under the axis, past the first line of its labels. */
-    private function draw(string $id, float $labelRoom): string
+    private function draw(string $id, float $labelRoom, bool $nested): string
     {
         $o = $this->options;
         $lightColors = $o->colors;
@@ -549,7 +599,18 @@ abstract class Chart
                 : (count($lines) - 1) * self::LABEL_LINE_HEIGHT);
         }
         if ($neededRoom > $labelRoom + 0.01) {
-            return $this->draw($id, $neededRoom); // with a plot short enough for them
+            return $this->draw($id, $neededRoom, $nested); // with a plot short enough for them
+        }
+
+        $this->fits = $this->fits
+            && $plotHeight >= $H * 0.4
+            && $plotWidth >= $W * 0.45
+            && TextMetrics::width($this->xTitle, $axisSize, true) <= $W - 2 * $pad
+            && TextMetrics::width($this->yTitle, $axisSize, true) <= $plotHeight + 20;
+        if ($seriesCount >= 2) {
+            foreach ($this->legends as $legend) {
+                $this->fits = $this->fits && 25 + TextMetrics::width($legend, $legendSize) <= $W - 2 * $pad;
+            }
         }
 
         $xAt = fn (int $i): float => $this->xAt($i, $plot);
@@ -733,13 +794,15 @@ abstract class Chart
         $titleId = $id . '-title';
         $descId = $id . '-desc';
         $out[] = sprintf(
-            '<svg xmlns="http://www.w3.org/2000/svg" id="%s" class="poorswiss-chart" viewBox="0 0 %s %s" width="%2$s" height="%3$s" role="img" aria-labelledby="%s %s" font-family="%s" style="max-width:100%%;height:auto">',
+            '<svg xmlns="http://www.w3.org/2000/svg" id="%s" class="poorswiss-chart" viewBox="0 0 %s %s" %s role="img" aria-labelledby="%s %s" font-family="%s"%s>',
             Svg::esc($id),
             Svg::n($W),
             Svg::n($H),
+            $nested ? 'width="100%" height="100%"' : sprintf('width="%s" height="%s"', Svg::n($W), Svg::n($H)),
             Svg::esc($titleId),
             Svg::esc($descId),
             Svg::esc($o->fontFamily),
+            $nested ? '' : ' style="max-width:100%;height:auto"',
         );
         $out[] = sprintf('<title id="%s">%s</title>', Svg::esc($titleId), Svg::esc($this->title !== '' ? $this->title : $this->kind()));
         $out[] = sprintf('<desc id="%s">%s</desc>', Svg::esc($descId), Svg::esc($o->description ?? $this->defaultDescription()));
@@ -1066,6 +1129,7 @@ abstract class Chart
             }
             $tipWidth = max($headerWidth, $columns * $columnWidth + ($columns - 1) * $columnGap) + 2 * $padX;
             $tipHeight = $headerHeight + $perColumn * $rowHeight + 6;
+            $this->fits = $this->fits && $tipWidth <= $W - 8;
 
             $tipX = $x + $distance;
             if ($tipX + $tipWidth > $W - 4) {

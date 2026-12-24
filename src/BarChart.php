@@ -103,6 +103,7 @@ final class BarChart extends Chart
         }
 
         $labels = [];
+        $this->fits = $this->fits && $this->hasNumericLabels(); // names would go missing
         $every = self::labelStep(self::widest($this->xLabels), $slot);
         for ($i = 0, $n = count($this->xLabels); $i < $n; $i += $every) {
             // Kept inside the image, even when wider than what is left at its sides.
@@ -114,9 +115,14 @@ final class BarChart extends Chart
         return $labels;
     }
 
+    private function hasNumericLabels(): bool
+    {
+        return array_filter($this->xLabels, is_numeric(...)) === $this->xLabels;
+    }
+
     private function canSlant(Plot $plot, float $slot): bool
     {
-        if (array_filter($this->xLabels, is_numeric(...)) === $this->xLabels) {
+        if ($this->hasNumericLabels()) {
             return false; // the ones left out are easy to guess
         }
         $angle = deg2rad(self::LABEL_SLANT);

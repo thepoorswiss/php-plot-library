@@ -59,6 +59,8 @@ final readonly class LineChartOptions
      * @param bool $gradient Color the series along a gradient, from the first series to the last. Works with any number
      *                       of series and suits series that go in order, such as 0% to 100% stocks. $colors and
      *                       $darkColors, when given, are then the colors that the gradient goes through (2 or more).
+     * @param bool $phoneVersion Add a second drawing for phones to the file: a square with larger text. The file shows it
+     *                           when its frame is about square. For <iframe> and <object>, see the README.
      */
     public function __construct(
         public int $width = 1024,
@@ -90,6 +92,7 @@ final readonly class LineChartOptions
         public ?WatermarkCorner $watermarkCorner = null,
         public ?array $annotations = null,
         public bool $gradient = false,
+        public bool $phoneVersion = false,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -138,5 +141,16 @@ final readonly class LineChartOptions
         if (preg_match('/[<>{};]/', $fontFamily) === 1) {
             throw new \InvalidArgumentException('fontFamily contains invalid characters.');
         }
+    }
+
+    /**
+     * The same options for another size of the graph.
+     *
+     * @internal
+     */
+    public function resized(int $width, int $height, ?string $id): self
+    {
+        // Every property has the name of its constructor parameter.
+        return new self(...['width' => $width, 'height' => $height, 'id' => $id] + get_object_vars($this));
     }
 }

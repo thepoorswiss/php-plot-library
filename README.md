@@ -79,7 +79,7 @@ $chart->save('/path/to/wp-content/uploads/graphs/fees.svg');
 |---|---|---|
 | `valueLabels` | null | Write each value at the end of its bar. null: only when all of them fit. true: always, even if they overlap. false: never. |
 
-It also takes these [options](#options), with the same defaults: `width`, `height`, `numberFormat`, `formatter`, `yMin`, `yMax`, `highlightY`, `colorScheme`, `interactive`, `titleColor`, `darkTitleColor`, `colors`, `darkColors`, `gradient`, `fontFamily`, `background`, `description`, `watermark`, `watermarkOpacity`, `watermarkCorner` and `id`. The others only make sense for lines.
+It also takes these [options](#options), with the same defaults: `width`, `height`, `numberFormat`, `formatter`, `yMin`, `yMax`, `highlightY`, `colorScheme`, `interactive`, `titleColor`, `darkTitleColor`, `colors`, `darkColors`, `gradient`, `fontFamily`, `background`, `description`, `watermark`, `watermarkOpacity`, `watermarkCorner`, `phoneVersion` and `id`. The others only make sense for lines.
 
 ![Bar graph with negative values](examples/previews/bar-returns.png)
 
@@ -194,6 +194,37 @@ new LineChart(..., options: new LineChartOptions(gradient: true));
 - When the tooltip is too tall for the image, it continues in more columns. End labels are left out when there are too many to fit.
 - The legend grows with the number of series, so a graph with dozens of them needs a larger `height`.
 
+## Phone version
+
+A wide graph gets tiny text on a phone. With `phoneVersion`, the file also holds a second drawing, a square with larger text:
+
+```php
+new LineChart(..., options: new LineChartOptions(phoneVersion: true)); // or BarChartOptions
+```
+
+![Phone version](examples/previews/phone-version.png)
+
+The file picks the drawing from the shape of the frame it is shown in: square on phones, wide everywhere else. So the page only has to change that shape:
+
+```html
+<figure class="graph-figure">
+  <iframe class="graph" loading="lazy" src="/wp-content/uploads/graphs/income.svg" title="Yearly income in retirement"></iframe>
+</figure>
+```
+
+```css
+figure.graph-figure { width: 100%; max-width: 1024px; }
+iframe.graph { display: block; width: 100%; aspect-ratio: 2 / 1; border: 0; }
+@media (max-width: 600px) {
+  iframe.graph { aspect-ratio: 1 / 1 !important; } /* also wins over a ratio set on one iframe */
+}
+```
+
+- It is made for `<iframe>`, or an `<object>` with a size set in CSS. Don't use it for inline SVG or `<img>`: the file has no size of its own.
+- Add the `max-width` rule once your graphs have a phone version: files without one leave empty space in a square.
+- When long legends or bar names need more room, the square is drawn larger, so its text is a bit smaller.
+- Graphs that are not wider than tall have no phone version.
+
 ## Warnings
 
 `$chart->warnings()` lists the problems that did not stop the graph, so you can tie them to the graph they came from:
@@ -244,6 +275,7 @@ new LineChart(..., options: new LineChartOptions(
 | `watermarkCorner` | null | Corner of the plot for the watermark: `WatermarkCorner::TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. null: the first corner that no line crosses (tried in the order bottom right, bottom left, top right, top left), or bottom right when there is none. From a shortcode, `WatermarkCorner::tryFrom('top_left')` gives the corner, or null for any other text. |
 | `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
 | `annotations` | null | Words to write next to the points. See [Annotations](#annotations). |
+| `phoneVersion` | false | Add a drawing for phones to the file. See [Phone version](#phone-version). |
 | `timeAxis` | null | Treat `xLabels` as timestamps. See [Time axis](#time-axis). |
 | `id` | derived from the drawing | Element id prefix. Graphs that look different get different ids, so they can share a page. Stable between runs, so files only change when the graph does. |
 
@@ -256,6 +288,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 275 checks, no PHPUnit needed
+php tests/run.php        # 287 checks, no PHPUnit needed
 php examples/demo.php    # writes 12 sample graphs to examples/output/
 ```
