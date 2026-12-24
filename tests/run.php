@@ -127,7 +127,6 @@ check('negative fixed min is labeled', $s->min == -40 && $s->ticks[0] == -40.0 &
 
 // ---- Validation
 throws('no legends', fn () => chart(['legends' => []]));
-throws('series too short', fn () => chart(['series' => [[1, 2], [1, 2, 3]]]));
 
 // Extra values are dropped with a warning that names the series.
 $warnings = [];
@@ -147,6 +146,41 @@ $list = $extra->warnings();
 check('warnings() details', count($list) === 1 && $list[0]->seriesIndex === 1 && $list[0]->legend === 'B'
     && $list[0]->valueCount === 5 && $list[0]->labelCount === 3);
 check('warnings() text matches PHP warning', (string) ($list[0] ?? '') === ($warnings[0][1] ?? null));
+
+// Missing values: labels nobody reaches are dropped, otherwise the last value is repeated.
+$warnings = [];
+set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+    $warnings[] = [$level, $message];
+
+    return true;
+});
+$short = chart(['series' => [[3, 2, 1], [1, 2]]]);
+$list = $short->warnings();
+check('missing value: one warning', count($list) === 1 && $warnings === [[E_USER_WARNING, (string) $list[0]]]);
+check('missing value: details', $list[0]->seriesIndex === 1 && $list[0]->legend === 'B' && $list[0]->valueCount === 2 && $list[0]->labelCount === 3
+    && str_contains($list[0]->message, 'Series "B" has 2 values but there are 3 x labels: nothing from label "3" on. Its last value is repeated.'));
+check('missing value: last one repeated', $short->render() === chart(['series' => [[3, 2, 1], [1, 2, 2]]])->render());
+$short = chart(['series' => [[3, 2], [1, 2]]]);
+check('label without any value dropped', $short->render() === chart(['xLabels' => [1, 2], 'series' => [[3, 2], [1, 2]]])->render());
+check('dropped label: one warning per series', count($short->warnings()) === 2 && $short->warnings()[0]->labelCount === 3
+    && str_ends_with($short->warnings()[0]->message, 'on. Labels that no series has a value for are dropped.'));
+$short = chart(['series' => [[3, 2], [1]]]);
+check('label dropped and value repeated', $short->render() === chart(['xLabels' => [1, 2], 'series' => [[3, 2], [1, 1]]])->render());
+$short = chart(['series' => [[1, 2, 3, 4], [1, 2]]]);
+check('one series too long, one too short', count($short->warnings()) === 2 && $short->render() === chart(['series' => [[1, 2, 3], [1, 2, 2]]])->render());
+$short = chart(['series' => [[1, 2, 3], []]]);
+check('series without values left empty', $short->render() === chart(['series' => [[1, 2, 3], [null, null, null]]])->render());
+$short = chart(['series' => [[1, 2, 3], [1, '']]]);
+check('trailing gap stays a gap', $short->render() === chart(['series' => [[1, 2, 3], [1, null, null]]])->render());
+throws('all series empty', fn () => chart(['series' => [[], []]]));
+$time = static fn (array $labels, array $series): string
+    => chart(['xLabels' => $labels, 'series' => $series, 'options' => new LineChartOptions(timeAxis: new TimeAxis())])->render();
+$days = [1700000000, 1710000000, 1720000000];
+check('missing value on a time axis', $time($days, [[1, 2, 3], [1, 2]]) === $time($days, [[1, 2, 3], [1, 2, 2]]));
+check('dropped label on a time axis', $time($days, [[1, 2], [2, 1]]) === $time(array_slice($days, 0, 2), [[1, 2], [2, 1]]));
+$bars = static fn (array $series): string => (new BarChart('T', 'X', 'Y', ['A', 'B'], [1, 2, 3], $series))->render();
+check('missing value in a bar graph', $bars([[1, 2, 3], [1, 2]]) === $bars([[1, 2, 3], [1, 2, 2]]));
+restore_error_handler();
 
 // Series without a legend are dropped with a warning, also from the second axis.
 $warnings = [];
@@ -717,7 +751,6 @@ check('watermark avoids the bars', $m[1] < 200 && $m[2] < 200);
 // The rest of the shared logic.
 $chart = @$bars([[1, 2, 3, 4], [1, 2, 3]], null, ['a', 'b', 'c']);
 check('bars warn about extra values', count($chart->warnings()) === 1 && $chart->warnings()[0]->legend === 'A');
-throws('bars with too few values', fn () => $bars([[1, 2]], null, ['a', 'b', 'c']));
 throws('bars without values', fn () => $bars([[null, null]]));
 throws('bars check their options', fn () => new BarChartOptions(colors: ['red']));
 $svg = $bars([[1, 2], [3, 4]], new BarChartOptions(colorScheme: ColorScheme::Auto, highlightY: 2.5, interactive: false))->render();

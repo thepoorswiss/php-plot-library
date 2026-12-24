@@ -37,7 +37,8 @@ $svg = $chart->render();                                     // or get the SVG a
 
 Rules:
 
-- One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`); too few values is an error.
+- One legend per series, and each series has exactly one value per x label. Extra values at the end are dropped with a PHP warning (`E_USER_WARNING`).
+- A series with too few values also gives a warning. Labels that no series has a value for are dropped. If another series does have a value there, the label stays and the short series repeats its last value, so fix the data: that point is not real. Pass `null` for a value you don't have.
 - Series past the last legend are dropped with the same kind of warning, also from the second axis. Legends past the last series are dropped the same way. No legends at all is an error.
 - Values can be ints, floats or numeric strings (`"1234.5"`), so shortcode data can be passed as is.
 - `null` or `''` leaves a gap in the line (it is not drawn as zero).

@@ -62,7 +62,8 @@ abstract class Chart
      *        With the timeAxis option: one Unix timestamp in seconds per point, in any order.
      * @param list<list<int|float|string|null>> $series One list of values per legend, each as long as $xLabels.
      *        Series past the last legend are dropped with an E_USER_WARNING; too few series is an error.
-     *        Values past the last x label are dropped with an E_USER_WARNING; too few values is an error.
+     *        Values past the last x label are dropped with an E_USER_WARNING. With too few values, also with a warning,
+     *        labels that no series reaches are dropped, and otherwise the last value is repeated.
      *        null or '' leaves a gap. Numeric strings (as they come from shortcodes) are accepted.
      */
     public function __construct(
@@ -176,6 +177,14 @@ abstract class Chart
             }
         }
 
+        // Labels that no series reaches are dropped, except when there is no value at all (an error, below).
+        $labelCount = count($xLabels);
+        $longest = max(array_map(static fn ($values): int => is_array($values) ? count($values) : 0, $series));
+        $givenLabels = $xLabels;
+        if ($longest > 0 && $longest < $labelCount) {
+            $xLabels = array_slice($xLabels, 0, $longest);
+        }
+
         $clean = [];
         $hasValue = false;
         foreach ($series as $s => $values) {
@@ -194,13 +203,26 @@ abstract class Chart
                 trigger_error($message, E_USER_WARNING);
                 $values = array_slice($values, 0, count($xLabels));
             }
-            if (count($values) < count($xLabels)) {
-                throw new \InvalidArgumentException(sprintf(
-                    'Series "%s" has %d values but there are %d x labels.',
+            if (count($values) < $labelCount) {
+                $fixes = [];
+                if (count($values) < count($xLabels)) {
+                    // Other series have real values there, so the labels must stay.
+                    $fixes[] = $values === [] ? 'This series is left empty.' : 'Its last value is repeated.';
+                }
+                if (count($xLabels) < $labelCount) {
+                    $fixes[] = 'Labels that no series has a value for are dropped.';
+                }
+                $message = sprintf(
+                    'Series "%s" has %d values but there are %d x labels: nothing from label "%s" on. %s',
                     (string) $legends[$s],
                     count($values),
-                    count($xLabels),
-                ));
+                    $labelCount,
+                    (string) $givenLabels[count($values)],
+                    implode(' ', $fixes),
+                );
+                $warnings[] = new ChartWarning($message, $s, (string) $legends[$s], count($values), $labelCount);
+                trigger_error($message, E_USER_WARNING);
+                $values = array_pad($values, count($xLabels), $values === [] ? null : $values[array_key_last($values)]);
             }
             $row = [];
             foreach ($values as $i => $v) {
