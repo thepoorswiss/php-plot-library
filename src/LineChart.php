@@ -84,6 +84,7 @@ final class LineChart extends Chart
         array $baseY,
         Plot $plot,
         array $endLabels,
+        ?float $highlightX,
         ?float $highlightY,
         string $clipId,
         Theme $theme,
@@ -192,6 +193,7 @@ final class LineChart extends Chart
                 $plot->right,
                 $plot->top,
                 $plot->bottom,
+                $highlightX,
                 $highlightY,
                 self::AXIS_SIZE,
                 $theme,
@@ -309,6 +311,7 @@ final class LineChart extends Chart
         float $right,
         float $top,
         float $bottom,
+        ?float $highlightX,
         ?float $highlightY,
         float $size,
         Theme $theme,
@@ -333,7 +336,7 @@ final class LineChart extends Chart
             }
         }
 
-        $layout = new AnnotationLayout($left + 4, $right, $top - 6, $bottom - 2, $lines, $dots, self::POINT_RADIUS, $highlightY);
+        $layout = new AnnotationLayout($left + 4, $right, $top - 6, $bottom - 2, $lines, $dots, self::POINT_RADIUS, $highlightY, $highlightX);
         $boxes = [];
         $texts = '';
         foreach ($layout->place($items) as $label) {

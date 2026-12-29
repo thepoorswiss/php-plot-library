@@ -36,6 +36,7 @@ final class AnnotationLayout
      * @param list<list<array{0: float, 1: float}>> $lines The drawn series, as polylines.
      * @param list<array{0: float, 1: float}> $dots Centers of the drawn dots.
      * @param float|null $ruleY Height of the highlighted horizontal line.
+     * @param float|null $ruleX Horizontal position of the highlighted vertical line.
      */
     public function __construct(
         private readonly float $left,
@@ -46,6 +47,7 @@ final class AnnotationLayout
         private readonly array $dots,
         private readonly float $dotRadius,
         private readonly ?float $ruleY,
+        private readonly ?float $ruleX = null,
     ) {
     }
 
@@ -233,6 +235,9 @@ final class AnnotationLayout
             $cost += self::NEARER_TO_ANOTHER_DOT;
         }
         if ($this->ruleY !== null && $this->ruleY > $y && $this->ruleY < $bottom) {
+            $cost += self::COVERS_RULE;
+        }
+        if ($this->ruleX !== null && $this->ruleX > $x - 3 && $this->ruleX < $right + 3) {
             $cost += self::COVERS_RULE;
         }
 

@@ -197,6 +197,7 @@ final class BarChart extends Chart
         array $baseY,
         Plot $plot,
         array $endLabels,
+        ?float $highlightX,
         ?float $highlightY,
         string $clipId,
         Theme $theme,
