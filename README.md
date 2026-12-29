@@ -80,7 +80,7 @@ $chart->save('/path/to/wp-content/uploads/graphs/fees.svg');
 |---|---|---|
 | `valueLabels` | null | Write each value at the end of its bar. null: only when all of them fit. true: always, even if they overlap. false: never. |
 
-It also takes these [options](#options), with the same defaults: `width`, `height`, `numberFormat`, `formatter`, `yMin`, `yMax`, `highlightY`, `colorScheme`, `interactive`, `titleColor`, `darkTitleColor`, `colors`, `darkColors`, `gradient`, `fontFamily`, `background`, `description`, `watermark`, `watermarkOpacity`, `watermarkCorner`, `phoneVersion` and `id`. The others only make sense for lines.
+It also takes these [options](#options), with the same defaults: `width`, `height`, `numberFormat`, `formatter`, `yMin`, `yMax`, `highlightY`, `colorScheme`, `interactive`, `titleColor`, `darkTitleColor`, `colors`, `darkColors`, `gradient`, `fontFamily`, `background`, `description`, `watermark`, `watermarkOpacity`, `watermarkCorner`, `better`, `language`, `betterText`, `phoneVersion` and `id`. The others only make sense for lines.
 
 ![Bar graph with negative values](examples/previews/bar-returns.png)
 
@@ -197,6 +197,31 @@ new LineChart(..., options: new LineChartOptions(highlightX: 4)); // or '4%'
 - A value that is not on the axis gives a [warning](#warnings) and no line.
 - For a horizontal line, use `highlightY`. Both can be used together.
 
+## Lower or higher is better
+
+Say which way is good, with an arrow at the top right:
+
+```php
+new LineChart(..., options: new LineChartOptions(better: Better::Lower)); // or BarChartOptions
+```
+
+![Lower is better](examples/previews/better.png)
+
+It is written in English unless you set `language`:
+
+| `language` | `Better::Lower` | `Better::Higher` |
+|---|---|---|
+| `'en'` | Lower is better | Higher is better |
+| `'fr'` | Plus c'est bas, mieux c'est | Plus c'est haut, mieux c'est |
+| `'de'` | Niedriger ist besser | Höher ist besser |
+| `'it'` | Più basso è meglio | Più alto è meglio |
+
+- Locales work too, so in WordPress you can pass `language: determine_locale()` (`fr_FR`, `de_CH`...).
+- For other words or another language, pass them as `betterText: 'Menos es mejor'`. The arrow still comes from `better`. Without `betterText`, a language that is not in the table throws.
+- From a shortcode, `Better::tryFrom('lower')` gives the direction (`lower` or `higher`), or null for any other text.
+- `language` only changes this text. The titles and legends are yours, and the generated screen reader text stays in English.
+- It sits on the first row of the legend, and the legends wrap before they reach it. Without a legend, it goes beside the title. Where there is no room, as on phones, it gets its own row.
+
 ## Many series
 
 The default palette has 8 colors, so more than 8 series throw. For series that go in order, such as allocations from 0% to 100% stocks, turn on the gradient. It works with any number of series:
@@ -292,6 +317,9 @@ new LineChart(..., options: new LineChartOptions(
 | `watermark` | The Poor Swiss logo | Path to an `.svg`, `.png`, `.jpg` or `.webp` drawn faintly in a corner of the plot, behind the lines. It is embedded in the file, so it also shows with `<img>`. `null` for none. |
 | `watermarkOpacity` | 0.18 | Opacity of the watermark, from 0 to 1. |
 | `watermarkCorner` | null | Corner of the plot for the watermark: `WatermarkCorner::TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. null: the first corner that no line crosses (tried in the order bottom right, bottom left, top right, top left), or bottom right when there is none. From a shortcode, `WatermarkCorner::tryFrom('top_left')` gives the corner, or null for any other text. |
+| `better` | null | `Better::Lower` or `Better::Higher` writes "Lower is better" or "Higher is better" at the top right. See [Lower or higher is better](#lower-or-higher-is-better). |
+| `language` | `'en'` | Language of that text: `en`, `fr`, `de` or `it`, or a locale such as `fr_FR`. |
+| `betterText` | null | Your own words for it. |
 | `secondAxis` | null | Draw some series on their own Y axis, on the right. See [Second Y axis](#second-y-axis). |
 | `annotations` | null | Words to write next to the points. See [Annotations](#annotations). |
 | `phoneVersion` | false | Add a drawing for phones to the file. See [Phone version](#phone-version). |
@@ -307,6 +335,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 317 checks, no PHPUnit needed
-php examples/demo.php    # writes 13 sample graphs to examples/output/
+php tests/run.php        # 338 checks, no PHPUnit needed
+php examples/demo.php    # writes 14 sample graphs to examples/output/
 ```

@@ -6,6 +6,7 @@ require __DIR__ . '/../autoload.php';
 
 use PoorSwiss\Charts\BarChart;
 use PoorSwiss\Charts\BarChartOptions;
+use PoorSwiss\Charts\Better;
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\LineChart;
@@ -283,5 +284,20 @@ $success = static fn (float $middle, float $speed): array => array_map(
         highlightX: 4,
     ),
 ))->save("$out/highlight-x.svg");
+
+// 14. Which way is better, beside a legend of several rows. The data is made up.
+$fees = [];
+foreach (range(0, 8) as $s) {
+    $fees[] = array_map(static fn (int $i): int => (int) round(40 + 12 * $s + $i * (10 + 7 * $s)), range(0, 9));
+}
+(new LineChart(
+    title: 'Yearly fees by portfolio size (made-up data)',
+    xTitle: 'Portfolio (CHF)',
+    yTitle: 'Fees per year (CHF)',
+    legends: array_map(static fn (string $letter): string => "Online broker $letter", range('A', 'I')),
+    xLabels: array_map(static fn (int $i): string => $i . "0'000", range(1, 10)),
+    series: $fees,
+    options: new LineChartOptions(gradient: true, better: Better::Lower),
+))->save("$out/better.svg");
 
 echo "Wrote graphs to $out\n";

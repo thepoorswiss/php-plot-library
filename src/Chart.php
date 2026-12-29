@@ -19,6 +19,8 @@ abstract class Chart
 {
     protected const float POINT_RADIUS = 4.0;
     protected const float LEGEND_SIZE = 15.0;
+    /** Width of the arrow before "Lower is better", with the gap after it. */
+    private const float BETTER_ARROW_ROOM = 16.0;
     protected const float AXIS_SIZE = 14.0;
     /** Distance between two lines of the same label under the axis. */
     protected const float LABEL_LINE_HEIGHT = 18.0;
@@ -442,6 +444,31 @@ abstract class Chart
         return str_replace(self::ID_PLACEHOLDER, $this->idPrefix() . '-' . hash('crc32b', $svg), $svg);
     }
 
+    /** An arrow and "Lower is better", ending at $right. $y is the middle of the text. */
+    private function betterMark(string $text, float $right, float $y, float $width, Theme $theme): string
+    {
+        // Drawn rather than typed, so that it looks the same in every font. The text starts right
+        // after it, so that the gap between them doesn't depend on the font either.
+        $x = $right - $width;
+        $way = $this->options->better === Better::Lower ? 1 : -1;
+
+        return sprintf(
+            '<path class="hl better" d="M%1$s %2$sV%3$sM%4$s %5$sL%1$s %3$sL%6$s %5$s" fill="none" stroke="%7$s" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>'
+            . '<text class="t2" x="%8$s" y="%9$s" dy="0.35em" font-size="%10$s" fill="%7$s">%11$s</text>',
+            Svg::n($x + 5),
+            Svg::n($y - 5.5 * $way),
+            Svg::n($y + 5.5 * $way),
+            Svg::n($x + 0.75),
+            Svg::n($y + 1.25 * $way),
+            Svg::n($x + 9.25),
+            $theme->textSecondary,
+            Svg::n($x + self::BETTER_ARROW_ROOM),
+            Svg::n($y),
+            Svg::n(self::LEGEND_SIZE),
+            Svg::esc($text),
+        );
+    }
+
     /** @param float $labelRoom Height to leave under the axis, past the first line of its labels. */
     private function draw(string $id, float $labelRoom, bool $nested): string
     {
@@ -487,15 +514,36 @@ abstract class Chart
             $y += count($titleLines) * $titleSize * 1.3 + 8;
         }
 
+        // Which way is better goes at the top right: on the first row of the legend, or on the last
+        // line of the title when there is no legend. It gets a row of its own if it doesn't fit there.
+        $better = $o->betterLabel();
+        $betterSvg = '';
+        $betterWidth = $better === null ? 0.0 : self::BETTER_ARROW_ROOM + TextMetrics::width($better, $legendSize);
+        $firstRowRight = $W - $pad;
+        if ($better !== null) {
+            $free = $W - 2 * $pad - $betterWidth - 24;
+            $betterY = $y + 10;
+            if ($seriesCount >= 2 && 25 + TextMetrics::width($this->legends[0], $legendSize) <= $free) {
+                $firstRowRight = $pad + $free;
+            } elseif ($seriesCount < 2 && $titleLines !== [] && TextMetrics::width($titleLines[count($titleLines) - 1], $titleSize, true) <= $free) {
+                $betterY = $baseline - $legendSize * 0.35;
+            } else {
+                $y += $seriesCount >= 2 ? 22 : 28;
+            }
+            $betterSvg = $this->betterMark($better, $W - $pad, $betterY, $betterWidth, $theme);
+        }
+
         $legendSvg = '';
         if ($seriesCount >= 2) {
             $rowHeight = 22.0;
             $x = $pad;
             $rowY = $y + 10;
+            $rowRight = $firstRowRight;
             foreach ($this->legends as $s => $legend) {
                 $itemWidth = 18 + 7 + TextMetrics::width($legend, $legendSize);
-                if ($x > $pad && $x + $itemWidth > $W - $pad) {
+                if ($x > $pad && $x + $itemWidth > $rowRight) {
                     $x = $pad;
+                    $rowRight = $W - $pad;
                     $rowY += $rowHeight;
                 }
                 $legendSvg .= $this->colorKey($s, $x + 1.5, $rowY, 15.0, $theme) . sprintf(
@@ -648,6 +696,7 @@ abstract class Chart
             && $plotWidth >= $W * 0.45
             && TextMetrics::width($this->xTitle, $axisSize, true) <= $W - 2 * $pad
             && TextMetrics::width($this->yTitle, $axisSize, true) <= $plotHeight + 20;
+        $this->fits = $this->fits && $betterWidth <= $W - 2 * $pad;
         if ($seriesCount >= 2) {
             foreach ($this->legends as $legend) {
                 $this->fits = $this->fits && 25 + TextMetrics::width($legend, $legendSize) <= $W - 2 * $pad;
@@ -883,7 +932,7 @@ abstract class Chart
             $nested ? '' : ' style="max-width:100%;height:auto"',
         );
         $out[] = sprintf('<title id="%s">%s</title>', Svg::esc($titleId), Svg::esc($this->title !== '' ? $this->title : $this->kind()));
-        $out[] = sprintf('<desc id="%s">%s</desc>', Svg::esc($descId), Svg::esc($o->description ?? $this->defaultDescription()));
+        $out[] = sprintf('<desc id="%s">%s</desc>', Svg::esc($descId), Svg::esc($o->description ?? $this->defaultDescription() . ($better !== null ? " $better." : '')));
         $out[] = '<style>' . $this->css($id, $light, $dark) . '</style>';
         $out[] = sprintf(
             '<defs><clipPath id="%s"><rect x="%s" y="%s" width="%s" height="%s"/></clipPath></defs>',
@@ -896,7 +945,7 @@ abstract class Chart
         if ($o->background) {
             $out[] = sprintf('<rect class="bg" width="100%%" height="100%%" fill="%s"/>', $theme->surface);
         }
-        $out[] = $titleSvg . $legendSvg . $yTitleSvg;
+        $out[] = $titleSvg . $legendSvg . $betterSvg . $yTitleSvg;
         $out[] = '<g>' . $gridSvg . '</g>';
         $out[] = $this->watermark($plotLeft, $plotRight, $plotTop, $plotBottom, $watermarkObstacles);
         $out[] = '<g>' . $xAxisSvg . '</g>';

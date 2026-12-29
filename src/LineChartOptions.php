@@ -64,6 +64,9 @@ final readonly class LineChartOptions
      * @param string|int|float|null $highlightX Draw a stronger vertical line at this x value, for example '4%' or 4 for a
      *                              withdrawal rate. It is one of the x labels, or a number between two of them. With
      *                              $timeAxis, a timestamp. Not on the axis: a warning, and no line. null or '': no line.
+     * @param Better|null $better Say at the top right, with an arrow, whether lower or higher values are better. null: say nothing.
+     * @param string $language Language of that text: 'en', 'fr', 'de' or 'it'. Locales such as 'fr_FR' work too.
+     * @param string|null $betterText Your own words for it, in any language. null or '': the built-in text in $language.
      */
     public function __construct(
         public int $width = 1024,
@@ -97,6 +100,9 @@ final readonly class LineChartOptions
         public bool $gradient = false,
         public bool $phoneVersion = false,
         public string|int|float|null $highlightX = null,
+        public ?Better $better = null,
+        public string $language = 'en',
+        public ?string $betterText = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -145,9 +151,25 @@ final readonly class LineChartOptions
                 throw new \InvalidArgumentException(sprintf('Annotation #%d must be a string.', $i));
             }
         }
+        $this->betterLabel(); // throws when the language has no built-in text
         if (preg_match('/[<>{};]/', $fontFamily) === 1) {
             throw new \InvalidArgumentException('fontFamily contains invalid characters.');
         }
+    }
+
+    /**
+     * The words that say which way is better. Null when the graph doesn't say it.
+     *
+     * @internal
+     */
+    public function betterLabel(): ?string
+    {
+        if ($this->better === null) {
+            return null;
+        }
+        $own = trim($this->betterText ?? '');
+
+        return $own !== '' ? $own : $this->better->text($this->language);
     }
 
     /**
