@@ -180,6 +180,23 @@ $chart = new LineChart(
 - Texts past the last x label are dropped with a [warning](#warnings).
 - They always show, also with `<img>`, and are part of the default screen reader text.
 
+## Highlight an x value
+
+Draw a stronger vertical line at one x value, such as a withdrawal rate:
+
+```php
+new LineChart(..., options: new LineChartOptions(highlightX: 4)); // or '4%'
+```
+
+![Highlighted withdrawal rate](examples/previews/highlight-x.png)
+
+- Give one of the x labels. Numbers match whatever their decimals or `%` sign: `4` finds `4`, `4.0` and `4.00%`.
+- A number between two labels works too: `3.8` is drawn between `3.75%` and `4.00%`.
+- With `timeAxis`, give a timestamp.
+- Its label is always written, in bold, even when the axis only shows some of the labels.
+- A value that is not on the axis gives a [warning](#warnings) and no line.
+- For a horizontal line, use `highlightY`. Both can be used together.
+
 ## Many series
 
 The default palette has 8 colors, so more than 8 series throw. For series that go in order, such as allocations from 0% to 100% stocks, turn on the gradient. It works with any number of series:
@@ -236,7 +253,7 @@ foreach ($chart->warnings() as $warning) {
 }
 ```
 
-Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. When a legend was dropped because it has no series, `legend` is its name, `seriesIndex` its position and `valueCount` is 0. Both `seriesIndex` and `legend` are null when the problem is in the annotations; `valueCount` is then the number of annotations. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
+Each `ChartWarning` has `message`, `seriesIndex`, `legend`, `valueCount` and `labelCount`. `legend` is null when a series was dropped because it has no legend. When a legend was dropped because it has no series, `legend` is its name, `seriesIndex` its position and `valueCount` is 0. Both `seriesIndex` and `legend` are null when the problem is in the annotations; `valueCount` is then the number of annotations. They are also null, with a `valueCount` of 0, when `highlightX` is not on the axis. The list is empty when all is well. The same messages are also raised as PHP warnings; write `@new LineChart(...)` to only get the list.
 
 ## Options
 
@@ -259,6 +276,7 @@ new LineChart(..., options: new LineChartOptions(
 | `beginAtZero` | true | Y axis starts at 0 (set false to zoom on the data range). |
 | `yMin`, `yMax` | null | Force the Y axis range, for example `yMin: 50` to start the axis at 50 instead of 0. Either one can be set alone, and `yMin` overrides `beginAtZero`. |
 | `highlightY` | null | Draws a stronger horizontal line at the Y value you choose, with its label in bold. For example, `highlightY: 0` shows where returns turn negative. The axis stretches to include it, unless `yMin` or `yMax` leaves it out. |
+| `highlightX` | null | Draws a stronger vertical line at the x value you choose, with its label in bold. For example, `highlightX: 4` marks the 4% withdrawal rate. See [Highlight an x value](#highlight-an-x-value). |
 | `smooth` | false | Smooth curves that never overshoot the data. |
 | `area` | false | Light wash under each line. |
 | `showPoints` | null | Dots on every point. null: only with 24 points or fewer. |
@@ -289,6 +307,6 @@ new LineChart(..., options: new LineChartOptions(
 ## Tests and examples
 
 ```sh
-php tests/run.php        # 287 checks, no PHPUnit needed
-php examples/demo.php    # writes 12 sample graphs to examples/output/
+php tests/run.php        # 317 checks, no PHPUnit needed
+php examples/demo.php    # writes 13 sample graphs to examples/output/
 ```

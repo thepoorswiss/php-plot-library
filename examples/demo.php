@@ -265,4 +265,23 @@ for ($percent = 0; $percent <= 100; $percent += 10) {
     ),
 ))->save("$out/bar-returns.svg");
 
+// 13. A highlighted withdrawal rate. The data is made up.
+$rates = array_map(static fn (int $i): string => number_format(3 + $i * 0.25, 2) . '%', range(0, 12));
+$success = static fn (float $middle, float $speed): array => array_map(
+    static fn (string $rate): float => round(100 / (1 + exp(((float) $rate - $middle) * $speed)), 1),
+    $rates,
+);
+(new LineChart(
+    title: 'Success rate by withdrawal rate, over 30 years (made-up data)',
+    xTitle: 'Withdrawal rate',
+    yTitle: 'Success rate',
+    legends: ['100% stocks', '60% stocks', '20% stocks'],
+    xLabels: $rates,
+    series: [$success(5.6, 1.9), $success(5.1, 2.3), $success(4.3, 2.6)],
+    options: new LineChartOptions(
+        numberFormat: new NumberFormat(decimals: 1, suffix: '%'),
+        highlightX: 4,
+    ),
+))->save("$out/highlight-x.svg");
+
 echo "Wrote graphs to $out\n";

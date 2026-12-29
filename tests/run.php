@@ -524,6 +524,51 @@ check('highlight -0.0', !str_contains($hl($mixed, highlightY: -0.0), '>-0<'));
 check('highlight follows dark mode', str_contains($hl($mixed, highlightY: 0, colorScheme: ColorScheme::Auto), ' .hl{stroke:#9c9c9c}'));
 throws('highlight NaN', fn () => new LineChartOptions(highlightY: NAN));
 
+// ---- Highlighted x value
+/** @return array{0: float, 1: string}|null Where the vertical line is, and the bold label under the axis. */
+$vertical = static function (string $svg): ?array {
+    if (preg_match('/class="hl" x1="([^"]+)" y1="[^"]+" x2="\\1"/', $svg, $line) !== 1) {
+        return null;
+    }
+    preg_match('/text-anchor="middle" font-size="14" font-weight="600" fill="#191919">([^<]*)</', $svg, $label);
+
+    return [(float) $line[1], $label[1] ?? ''];
+};
+$rates = ['3.00%', '3.50%', '4.00%', '4.50%', '5.00%'];
+$hx = static fn (mixed $x, array $labels = ['3.00%', '3.50%', '4.00%', '4.50%', '5.00%'], mixed ...$options): string => chart([
+    'xLabels' => $labels,
+    'series' => [range(1, count($labels)), range(count($labels), 1)],
+    'options' => new LineChartOptions(...$options, highlightX: $x),
+])->render();
+$svg = $hx('4.00%');
+$at4 = $vertical($svg);
+preg_match_all('/<circle class="f0 ring" cx="([^"]+)"/', $svg, $m);
+check('highlightX drawn once, on its point', parses($svg) && substr_count($svg, 'class="hl"') === 1 && $at4 !== null && $at4[0] === (float) $m[1][2]);
+check('highlightX label replaces the normal one', $at4[1] === '4.00%' && !str_contains($svg, 'fill="#5c5c5c">4.00%<') && preg_match_all('/class="t2"[^>]*text-anchor="middle"[^>]*>[^<]*</', $svg) === 4);
+check('highlightX is under the series', strpos($svg, 'class="hl"') < strpos($svg, 'class="s0" d="M'));
+check('highlightX matches numbers', $vertical($hx(4)) === $at4 && $vertical($hx(4.0)) === $at4 && $vertical($hx('4%')) === $at4 && $vertical($hx(' 4.0 ')) === $at4);
+$between = $vertical($hx(3.8));
+$at35 = $vertical($hx(3.5));
+check('highlightX between two labels', $between[1] === '3.8%' && abs($between[0] - ($at35[0] + 0.6 * ($at4[0] - $at35[0]))) < 0.02);
+check('highlightX on descending labels', $vertical($hx(3.5, [5, 4, 3]))[1] === '3.5');
+check('highlightX on text labels', $vertical($hx('Feb', ['Jan', 'Feb', 'Mar']))[1] === 'Feb');
+check('highlightX on the first and last label', $vertical($hx(3)) !== null && $vertical($hx(5)) !== null);
+check('highlightX empty changes nothing', $hx('') === $hx(null) && $vertical($hx(null)) === null);
+check('highlightX label shows even when the axis skips it', $vertical($hx(37, range(0, 100)))[1] === '37');
+check('highlightX with highlightY', substr_count($hx(4, highlightY: 2), 'class="hl"') === 2);
+check('highlightX in the phone version', substr_count($hx(4, phoneVersion: true), 'class="hl"') === 2);
+check('watermark avoids highlightX', corner([array_fill(0, 11, 5)], highlightX: 10.5) === 'bottom left');
+foreach ([9, 'Feb', 2.99] as $x) {
+    $chart = @chart(['xLabels' => $rates, 'series' => [[1, 2, 3, 4, 5], [5, 4, 3, 2, 1]], 'options' => new LineChartOptions(highlightX: $x)]);
+    check("highlightX $x off the axis gives a warning and no line", count($chart->warnings()) === 1
+        && str_contains($chart->warnings()[0]->message, "highlightX \"$x\"") && $vertical($chart->render()) === null);
+}
+$dates = [1709251200, 1709510400, 1709596800]; // 1, 4 and 5 March 2024
+$onTime = static fn (int|string $x): LineChart => @chart(['xLabels' => $dates, 'options' => new LineChartOptions(timeAxis: new TimeAxis(timeZone: 'UTC'), highlightX: $x)]);
+check('highlightX on a time axis', $vertical($onTime(1709337600)->render())[1] === '2 Mar 2024' && $vertical($onTime('1709596800')->render())[1] === '5 Mar 2024');
+check('highlightX outside a time axis', count($onTime(1609337600)->warnings()) === 1 && count($onTime('March')->warnings()) === 1);
+throws('highlightX NaN', fn () => new LineChartOptions(highlightX: NAN));
+
 // ---- Second Y axis
 $dual = static fn (array $series, SecondAxis $axis, mixed ...$options): string
     => chart(['series' => $series, 'options' => new LineChartOptions(...$options, secondAxis: $axis)])->render();

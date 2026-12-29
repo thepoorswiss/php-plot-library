@@ -61,6 +61,9 @@ final readonly class LineChartOptions
      *                       $darkColors, when given, are then the colors that the gradient goes through (2 or more).
      * @param bool $phoneVersion Add a second drawing for phones to the file: a square with larger text. The file shows it
      *                           when its frame is about square. For <iframe> and <object>, see the README.
+     * @param string|int|float|null $highlightX Draw a stronger vertical line at this x value, for example '4%' or 4 for a
+     *                              withdrawal rate. It is one of the x labels, or a number between two of them. With
+     *                              $timeAxis, a timestamp. Not on the axis: a warning, and no line. null or '': no line.
      */
     public function __construct(
         public int $width = 1024,
@@ -93,6 +96,7 @@ final readonly class LineChartOptions
         public ?array $annotations = null,
         public bool $gradient = false,
         public bool $phoneVersion = false,
+        public string|int|float|null $highlightX = null,
     ) {
         $this->numberFormat = $numberFormat ?? new NumberFormat();
 
@@ -110,6 +114,9 @@ final readonly class LineChartOptions
         }
         if ($highlightY !== null && !is_finite($highlightY)) {
             throw new \InvalidArgumentException('highlightY must be a finite number.');
+        }
+        if (is_float($highlightX) && !is_finite($highlightX)) {
+            throw new \InvalidArgumentException('highlightX must be a finite number or an x label.');
         }
         foreach ([$colors, $darkColors, [$titleColor, $darkTitleColor]] as $list) {
             foreach ($list ?? [] as $color) {

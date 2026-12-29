@@ -50,6 +50,8 @@ abstract class Chart
     protected readonly ?SecondAxis $secondAxis;
     /** @var array<int, string> Words to write next to points, by position on the x axis, without the empty ones. */
     protected readonly array $annotations;
+    /** @var array{0: float, 1: string}|null Where the highlighted vertical line is (a position among the labels, or a timestamp), and its label. */
+    private readonly ?array $highlightedX;
     /** @var list<ChartWarning> */
     private readonly array $warnings;
 
@@ -274,6 +276,23 @@ abstract class Chart
             trigger_error($message, E_USER_WARNING);
             $annotations = array_diff_key($annotations, $extra);
         }
+
+        $highlightX = $this->options->highlightX;
+        $highlightedX = null;
+        if ($highlightX !== null && trim((string) $highlightX) !== '') {
+            $highlightedX = self::locateX(trim((string) $highlightX), array_map(static fn ($l): string => trim((string) $l), $xLabels), $this->options->timeAxis !== null);
+            if ($highlightedX === null) {
+                $message = sprintf(
+                    'highlightX "%s" is not on the x axis, which goes from "%s" to "%s". The line is not drawn.',
+                    trim((string) $highlightX),
+                    (string) $xLabels[0],
+                    (string) $xLabels[count($xLabels) - 1],
+                );
+                $warnings[] = new ChartWarning($message, null, null, 0, count($xLabels));
+                trigger_error($message, E_USER_WARNING);
+            }
+        }
+        $this->highlightedX = $highlightedX;
 
         $this->warnings = $warnings;
 
@@ -659,6 +678,25 @@ abstract class Chart
                 Svg::esc($highlightLabel),
             );
         }
+        $highlightX = null;
+        if ($this->highlightedX !== null) {
+            [$position, $highlightXLabel] = $this->highlightedX;
+            if ($this->timeScale !== null) {
+                $highlightX = $plotLeft + $this->timeScale->position((int) $position) * $plotWidth;
+                $highlightXLabel = $this->timeScale->format((int) $position);
+            } else {
+                $before = $xAt((int) floor($position));
+                $highlightX = $before + ($position - floor($position)) * ($xAt((int) ceil($position)) - $before);
+            }
+            $highlightSvg .= sprintf(
+                '<line class="hl" x1="%1$s" y1="%2$s" x2="%1$s" y2="%3$s" stroke="%4$s" stroke-width="%5$s" shape-rendering="crispEdges"/>',
+                Svg::n($highlightX),
+                Svg::n($plotTop),
+                Svg::n($plotBottom),
+                $theme->textSecondary,
+                Svg::n(self::HIGHLIGHT_WIDTH),
+            );
+        }
         foreach ($scale->ticks as $i => $tick) {
             $ty = $yAt($tick);
             $isZero = abs($tick) < 1e-12;
@@ -758,6 +796,21 @@ abstract class Chart
                 );
             }
         }
+        if ($highlightX !== null) {
+            // Its label stays inside the image, and takes the place of the ones it would touch.
+            $labelHalf = TextMetrics::width($highlightXLabel, $axisSize, true) / 2;
+            $labelX = max($pad + $yTitleReserve - 4 + $labelHalf, min($highlightX, $W - $pad + 4 - $labelHalf));
+            $xAxisLabels = array_filter($xAxisLabels, static fn (array $label): bool
+                => abs($label[0] - $labelX) >= $labelHalf + TextMetrics::width($label[1][0], $axisSize) / 2 + 8);
+            $highlightSvg .= sprintf(
+                '<text class="t1" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>',
+                Svg::n($labelX),
+                Svg::n($xLabelBaseline),
+                Svg::n($axisSize),
+                $theme->textPrimary,
+                Svg::esc($highlightXLabel),
+            );
+        }
         foreach ($xAxisLabels as [$x, $lines, $slanted]) {
             foreach ($lines as $k => $line) {
                 $xAxisSvg .= sprintf(
@@ -801,7 +854,7 @@ abstract class Chart
             $on = $rightScale !== null && $this->isOnRight($s) ? $rightScale : $scale;
             $baseY[$s] = $yOn($on, min(max(0.0, $on->min), $on->max));
         }
-        [$behindHighlight, $overHighlight, $obstacles] = $this->marks($points, $baseY, $plot, $endLabels, $highlightY, $clipId, $theme);
+        [$behindHighlight, $overHighlight, $obstacles] = $this->marks($points, $baseY, $plot, $endLabels, $highlightX, $highlightY, $clipId, $theme);
 
         // ---------- Hover layer ----------
         $hoverSvg = $o->interactive
@@ -810,6 +863,9 @@ abstract class Chart
 
         // ---------- What the watermark should not cover ----------
         $watermarkObstacles = $highlightY !== null ? [[[$plotLeft, $highlightY], [$plotRight, $highlightY]]] : [];
+        if ($highlightX !== null) {
+            $watermarkObstacles[] = [[$highlightX, $plotTop], [$highlightX, $plotBottom]];
+        }
         array_push($watermarkObstacles, ...$obstacles);
 
         // ---------- Assemble ----------
@@ -891,7 +947,7 @@ abstract class Chart
      * @param array<int, float> $baseY Height of zero for each series, or the edge of the plot closest to it.
      * @param array<int, string> $endLabels
      * @return array{0: list<string>, 1: list<string>, 2: list<list<array{0: float, 1: float}>>}
-     *         SVG to draw behind the highlighted line, SVG to draw over it, and what the
+     *         SVG to draw behind the highlighted lines, SVG to draw over them, and what the
      *         watermark should not cover, as polylines.
      */
     abstract protected function marks(
@@ -899,6 +955,7 @@ abstract class Chart
         array $baseY,
         Plot $plot,
         array $endLabels,
+        ?float $highlightX,
         ?float $highlightY,
         string $clipId,
         Theme $theme,
@@ -958,6 +1015,54 @@ abstract class Chart
     }
 
     // =====================================================================
+
+    /**
+     * Finds an x value among the labels: the label with the same text, else the same number
+     * ("4" finds "4.0%"), else the place between the two numbers around it.
+     *
+     * @param list<string> $labels Timestamps on a time axis.
+     * @return array{0: float, 1: string}|null The position (a timestamp on a time axis) and its label. null: not on the axis.
+     */
+    private static function locateX(string $value, array $labels, bool $time): ?array
+    {
+        if ($time) {
+            // Labels that are not timestamps are reported later, by the time axis.
+            $found = is_numeric($value) && (float) $value >= (float) min($labels) && (float) $value <= (float) max($labels);
+
+            return $found ? [round((float) $value), ''] : null;
+        }
+
+        $same = array_search($value, $labels, true);
+        if ($same !== false) {
+            return [(float) $same, $labels[$same]];
+        }
+
+        $number = static function (string $text): ?float {
+            $text = rtrim($text, '% ');
+
+            return is_numeric($text) ? (float) $text : null;
+        };
+        $x = $number($value);
+        if ($x === null) {
+            return null;
+        }
+        $numbers = array_map($number, $labels);
+        foreach ($numbers as $i => $n) {
+            if ($n !== null && abs($n - $x) <= 1e-9 * max(1.0, abs($x))) {
+                return [(float) $i, $labels[$i]];
+            }
+        }
+        for ($i = 1, $count = count($numbers); $i < $count; $i++) {
+            [$a, $b] = [$numbers[$i - 1], $numbers[$i]];
+            if ($a !== null && $b !== null && $x > min($a, $b) && $x < max($a, $b)) {
+                $percent = str_ends_with($labels[$i], '%') && !str_ends_with($value, '%');
+
+                return [$i - 1 + ($x - $a) / ($b - $a), $value . ($percent ? '%' : '')];
+            }
+        }
+
+        return null;
+    }
 
     private function isOnRight(int $s): bool
     {
