@@ -47,6 +47,9 @@ final readonly class BarChartOptions
      *                       $darkColors, when given, are then the colors that the gradient goes through (2 or more).
      * @param bool $phoneVersion Add a second drawing for phones to the file: a square with larger text. The file shows it
      *                           when its frame is about square. For <iframe> and <object>, see the README.
+     * @param Better|null $better Say at the top right, with an arrow, whether lower or higher values are better. null: say nothing.
+     * @param string $language Language of that text: 'en', 'fr', 'de' or 'it'. Locales such as 'fr_FR' work too.
+     * @param string|null $betterText Your own words for it, in any language. null or '': the built-in text in $language.
      */
     public function __construct(
         int $width = 1024,
@@ -72,6 +75,9 @@ final readonly class BarChartOptions
         ?WatermarkCorner $watermarkCorner = null,
         bool $gradient = false,
         bool $phoneVersion = false,
+        ?Better $better = null,
+        string $language = 'en',
+        ?string $betterText = null,
     ) {
         $this->shared = new LineChartOptions(
             width: $width,
@@ -96,6 +102,9 @@ final readonly class BarChartOptions
             watermarkCorner: $watermarkCorner,
             gradient: $gradient,
             phoneVersion: $phoneVersion,
+            better: $better,
+            language: $language,
+            betterText: $betterText,
         );
     }
 }

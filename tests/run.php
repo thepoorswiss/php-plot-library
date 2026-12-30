@@ -8,6 +8,7 @@ require __DIR__ . '/../autoload.php';
 
 use PoorSwiss\Charts\BarChart;
 use PoorSwiss\Charts\BarChartOptions;
+use PoorSwiss\Charts\Better;
 use PoorSwiss\Charts\ColorScheme;
 use PoorSwiss\Charts\EndLabels;
 use PoorSwiss\Charts\Internal\NiceScale;
@@ -864,6 +865,51 @@ $chart = @chart(['series' => [[1, 2, 3, 4], [3, 2, 1]], 'options' => new LineCha
 $before = $chart->warnings();
 $chart->render();
 check('phone version does not repeat warnings', count($before) === 1 && $chart->warnings() === $before);
+
+// ---- Lower or higher is better
+$many = static fn (int $n, mixed ...$options): string => chart([
+    'legends' => array_map(static fn (int $i): string => "Broker number $i", range(1, $n)),
+    'series' => array_map(static fn (int $i): array => [$i, $i + 2, $i + 1], range(1, $n)),
+    'options' => new LineChartOptions(...['gradient' => true] + $options),
+])->render();
+// Left edge of the arrow, and height of its text.
+$mark = static function (string $svg): array {
+    preg_match('/class="hl better" d="M[\d.]+ [\d.]+V[\d.]+M([\d.]+) .*?<text class="t2" x="[\d.]+" y="([\d.]+)"/', $svg, $m);
+
+    return [(float) ($m[1] ?? -1), (float) ($m[2] ?? -1)];
+};
+// Right edge and height of each legend.
+$legendsAt = static function (string $svg): array {
+    preg_match_all('/<text class="t1" x="([\d.]+)" y="([\d.]+)" dy="0.35em" font-size="15"[^>]*>(Broker number \d+)</', $svg, $m, PREG_SET_ORDER);
+
+    return array_map(static fn (array $l): array => [(float) $l[1] + TextMetrics::width($l[3], 15), (float) $l[2]], $m);
+};
+check('no direction by default', !str_contains($many(2), 'better'));
+$svg = $many(2, better: Better::Lower);
+check('lower is better', parses($svg) && str_contains($svg, '>Lower is better</text>') && str_contains($svg, 'Lower is better.</desc>'));
+check('higher is better', str_contains($many(2, better: Better::Higher), '>Higher is better</text>'));
+check('direction in French, from a locale', str_contains($many(2, better: Better::Lower, language: 'fr_FR'), Svg::esc("Plus c'est bas, mieux c'est") . '</text>'));
+check('direction in German', str_contains($many(2, better: Better::Higher, language: 'de'), '>Höher ist besser</text>'));
+check('direction in Italian', str_contains($many(2, better: Better::Lower, language: 'it-CH'), '>Più basso è meglio</text>'));
+check('own words win, in any language', str_contains($many(2, better: Better::Lower, language: 'es', betterText: 'Menos <es> mejor'), '>Menos &lt;es&gt; mejor</text>'));
+check('empty words mean the built-in ones', str_contains($many(2, better: Better::Lower, betterText: ''), '>Lower is better</text>'));
+throws('direction in an unknown language', fn () => new LineChartOptions(better: Better::Lower, language: 'es'));
+check('language does not matter without a direction', parses($many(2, language: 'es')));
+foreach ([[14, 1024, 'en'], [14, 1024, 'fr'], [30, 1024, 'de'], [5, 400, 'en'], [5, 400, 'fr'], [2, 240, 'fr']] as [$n, $width, $language]) {
+    $svg = $many($n, better: Better::Higher, language: $language, width: $width, endLabels: EndLabels::None);
+    [$left, $height] = $mark($svg);
+    $all = $legendsAt($svg);
+    $beside = array_filter($all, static fn (array $l): bool => abs($l[1] - $height) < 20 && $l[0] > $left - 10);
+    check("$n legends stay clear of the direction ($width px, $language)", count($all) === $n && $beside === [] && $left > 0);
+}
+$rows = array_column($legendsAt($many(14, better: Better::Lower)), 1);
+check('direction is on the first row of many legends', count(array_unique($rows)) >= 3 && $mark($many(14, better: Better::Lower))[1] === min($rows));
+$plotTop = static fn (string $svg): string => preg_match('/<clipPath[^>]*><rect x="[\d.]+" y="([\d.]+)"/', $svg, $m) === 1 ? $m[1] : '';
+check('direction takes no height beside a short title', $plotTop($many(1, better: Better::Lower)) === $plotTop($many(1)));
+check('direction in the phone version', substr_count($many(5, better: Better::Lower, phoneVersion: true), '>Lower is better</text>') === 2);
+$svg = $bars([[1, 2], [3, 4]], new BarChartOptions(better: Better::Lower, language: 'de'))->render();
+check('direction on bars', parses($svg) && str_contains($svg, '>Niedriger ist besser</text>'));
+check('own words on bars', str_contains($bars([[1, 2]], new BarChartOptions(better: Better::Higher, betterText: 'More!'))->render(), '>More!</text>'));
 
 // ---- save()
 $dir = sys_get_temp_dir() . '/chart-test-' . bin2hex(random_bytes(4)) . '/nested/deeper';
